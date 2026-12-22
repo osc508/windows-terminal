@@ -41,8 +41,10 @@ def read_log():
 
 
 def press(vk):
-    user32.keybd_event(vk, 0, 0, 0)
-    user32.keybd_event(vk, 0, 2, 0)
+    # Without KEYEVENTF_EXTENDEDKEY the arrows are the ones on the number pad, which NVDA has its own uses for.
+    extended = 1 if 0x25 <= vk <= 0x28 else 0
+    user32.keybd_event(vk, 0, extended, 0)
+    user32.keybd_event(vk, 0, extended | 2, 0)
 
 
 def window_of(pid):
