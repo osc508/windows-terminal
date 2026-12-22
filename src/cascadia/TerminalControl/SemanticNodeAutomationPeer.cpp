@@ -6,18 +6,22 @@
 
 #include "TermControl.h"
 
+#include <UIAutomationCoreApi.h> // UIA_E_NOTSUPPORTED
+
 using namespace winrt::Windows::Foundation;
 using namespace winrt::Windows::UI::Xaml::Automation;
 using namespace winrt::Windows::UI::Xaml::Automation::Peers;
-using namespace winrt::Windows::UI::Xaml::Automation::Provider;
 using namespace ::Microsoft::Console::Osc508;
 using namespace std::literals;
+
+// The Win32 headers have an interface with the same name.
+using XamlProvider = winrt::Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple;
 
 namespace winrt::Microsoft::Terminal::Control::implementation
 {
     // IValueProvider and IRangeValueProvider both have a Value, of different types, so one object can't
     // be both.
-    struct SemanticRangeProvider : winrt::implements<SemanticRangeProvider, IRangeValueProvider>
+    struct SemanticRangeProvider : winrt::implements<SemanticRangeProvider, winrt::Windows::UI::Xaml::Automation::Provider::IRangeValueProvider>
     {
         explicit SemanticRangeProvider(winrt::com_ptr<SemanticNodeAutomationPeer> peer) :
             _peer{ std::move(peer) } {}
@@ -143,7 +147,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     {
     }
 
-    IRawElementProviderSimple SemanticNodeAutomationPeer::Provider() const
+    XamlProvider SemanticNodeAutomationPeer::Provider() const
     {
         return ProviderFromPeer(*this);
     }
@@ -577,7 +581,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         return node && node->selected.value_or(false);
     }
 
-    IRawElementProviderSimple SemanticNodeAutomationPeer::SelectionContainer() const
+    XamlProvider SemanticNodeAutomationPeer::SelectionContainer() const
     {
         if (const auto terminal = _terminal.get())
         {
@@ -592,9 +596,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         return nullptr;
     }
 
-    com_array<IRawElementProviderSimple> SemanticNodeAutomationPeer::GetSelection() const
+    com_array<XamlProvider> SemanticNodeAutomationPeer::GetSelection() const
     {
-        std::vector<IRawElementProviderSimple> selected;
+        std::vector<XamlProvider> selected;
         const auto terminal = _terminal.get();
         const auto node = Current();
         if (terminal && node)
@@ -618,7 +622,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                 todo.insert(todo.end(), children.rbegin(), children.rend());
             }
         }
-        return com_array<IRawElementProviderSimple>{ selected };
+        return com_array<XamlProvider>{ selected };
     }
 
     bool SemanticNodeAutomationPeer::CanSelectMultiple() const
