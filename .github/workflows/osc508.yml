@@ -4,8 +4,8 @@ name: OSC 508
 on:
   push:
     branches: [osc508]
-    # These don't change the build. Run "OSC 508 check" with an earlier build instead.
-    paths-ignore: [tools/osc508/**, .github/workflows/osc508-check.yml]
+    # These don't change the build. Run "OSC 508 check" or "OSC 508 NVDA" with an earlier build instead.
+    paths-ignore: [tools/osc508/**, .github/workflows/osc508-*.yml]
   workflow_dispatch:
 
 permissions:

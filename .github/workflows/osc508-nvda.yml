@@ -1,0 +1,47 @@
+# Runs a build from the OSC 508 workflow with NVDA, and writes down what NVDA says.
+name: OSC 508 NVDA
+on:
+  workflow_dispatch:
+    inputs:
+      run: { description: The id of the OSC 508 run to take the build from, required: true, type: string }
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  nvda:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: osc508/poc, path: _poc }
+      - name: Get the build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+        run: |
+          $id = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN/artifacts" --jq '.artifacts[] | select(.name | endswith(".zip")) | .id'
+          Invoke-WebRequest "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$id/zip" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } -OutFile wt.zip
+          Expand-Archive wt.zip _run
+      - name: Get NVDA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo nvaccess/nvda --pattern 'nvda_*.exe' --output nvda-setup.exe
+          $signature = Get-AuthenticodeSignature nvda-setup.exe
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'NV Access') { throw "Unexpected signature: $($signature.SignerCertificate.Subject)" }
+          Start-Process -Wait ./nvda-setup.exe -ArgumentList '--create-portable-silent', "--portable-path=$PWD\_nvda"
+          (Get-Item _nvda/nvda.exe).VersionInfo.ProductVersion
+      - name: Listen
+        timeout-minutes: 5
+        run: python tools/osc508/nvda.py _nvda/nvda.exe (Get-ChildItem _run -Recurse -Filter WindowsTerminal.exe).FullName _poc/demo/list.py _nvda-log
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: nvda
+          path: _nvda-log
