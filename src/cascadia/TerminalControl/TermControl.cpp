@@ -346,6 +346,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         _revokers.WindowSizeChanged = _core->WindowSizeChanged(winrt::auto_revoke, { get_weak(), &TermControl::_bubbleWindowSizeChanged });
         _revokers.WriteToClipboard = _core->WriteToClipboard(winrt::auto_revoke, { get_weak(), &TermControl::_bubbleWriteToClipboard });
 
+        _revokers.SemanticTreeChanged = _core->SemanticTreeChanged(winrt::auto_revoke, { get_weak(), &TermControl::_coreSemanticTreeChanged });
+
         _revokers.PasteFromClipboard = _interactivity->PasteFromClipboard(winrt::auto_revoke, { get_weak(), &TermControl::_bubblePasteFromClipboard });
 
         _revokers.RefreshQuickFixUI = _core->RefreshQuickFixUI(winrt::auto_revoke, [this](auto /*s*/, auto /*e*/) {
@@ -1285,6 +1287,27 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             return *_automationPeer;
         }
         return nullptr;
+    }
+
+    // Method Description:
+    // - A program sent an update to its OSC 508 tree. This is called on the output thread, maybe many
+    //   times a second, so everything that comes before the UI thread gets to it costs one refresh.
+    void TermControl::_coreSemanticTreeChanged(const IInspectable& /*sender*/, const IInspectable& /*args*/)
+    {
+        if (_semanticTreePending.exchange(true))
+        {
+            return;
+        }
+        Dispatcher().RunAsync(CoreDispatcherPriority::Normal, [weakThis{ get_weak() }]() {
+            if (const auto self{ weakThis.get() })
+            {
+                self->_semanticTreePending.store(false);
+                if (!self->_IsClosing() && self->_automationPeer)
+                {
+                    self->_automationPeer->RefreshSemanticTree();
+                }
+            }
+        });
     }
 
     // This is needed for TermControlAutomationPeer. We probably could find a
@@ -2277,6 +2300,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         }
 
         GetTSFHandle().Focus(&_tsfDataProvider);
+        // XAML has only told assistive technology about the terminal, not where in the tree the focus is.
+        _coreSemanticTreeChanged(nullptr, nullptr);
     }
 
     // Method Description:
@@ -2310,6 +2335,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         }
 
         GetTSFHandle().Unfocus(&_tsfDataProvider);
+        _coreSemanticTreeChanged(nullptr, nullptr);
     }
 
     // Method Description:

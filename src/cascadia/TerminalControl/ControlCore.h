@@ -251,6 +251,15 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         void AttachUiaEngine(::Microsoft::Console::Render::UiaEngine* const pEngine);
         void DetachUiaEngine(::Microsoft::Console::Render::UiaEngine* const pEngine);
 
+        // OSC 508. These are called on the UI thread.
+        til::typed_event<> SemanticTreeChanged; // raised on any thread
+        ::Microsoft::Terminal::Core::Terminal::SemanticTree TakeSemanticTree();
+        void WantSemanticTree();
+        void PollSemanticTree();
+        bool SemanticTreeAction(uint32_t id, std::string_view name, uint16_t custom = 0);
+        bool SemanticTreeSetValue(uint32_t id, std::string_view value);
+        bool SemanticTreeSetValue(uint32_t id, double value);
+
         bool IsInReadOnlyMode() const;
         void ToggleReadOnlyMode();
         void SetReadOnlyMode(const bool readOnlyState);

@@ -94,5 +94,12 @@ namespace Microsoft::Console::VirtualTerminal
         virtual void SearchMissingCommand(const std::wstring_view command) = 0;
 
         virtual void ShowNotification(const std::wstring_view title, const std::wstring_view body) = 0;
+
+        // OSC 508, trees for assistive technology. Only Windows Terminal has them. ConPTY passes the
+        // sequences on, and conhost says that it doesn't know the modes.
+        virtual void SetSemanticTreeMode(const int /*mode*/, const bool /*enable*/) {}
+        virtual int GetSemanticTreeMode(const int /*mode*/) const { return DispatchTypes::DECRPM_Unsupported; }
+        virtual void SemanticTreeSequence(const std::wstring_view /*string*/) {}
+        virtual void EndSemanticTree() {}
     };
 }

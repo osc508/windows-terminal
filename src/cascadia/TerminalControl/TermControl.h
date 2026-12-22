@@ -289,6 +289,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         };
         AltNumpadState _altNumpadState;
 
+        std::atomic<bool> _semanticTreePending{ false };
+        void _coreSemanticTreeChanged(const IInspectable& sender, const IInspectable& args);
+
         bool _closing{ false };
         bool _focused{ false };
         bool _initializedTerminal{ false };
@@ -459,6 +462,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             til::event_revoker ShowNotification;
             til::event_revoker RefreshQuickFixUI;
             til::event_revoker WindowSizeChanged;
+            til::event_revoker SemanticTreeChanged;
             Windows::UI::Xaml::FrameworkElement::Loaded_revoker Loaded;
             Windows::UI::Xaml::FrameworkElement::Unloaded_revoker Unloaded;
 

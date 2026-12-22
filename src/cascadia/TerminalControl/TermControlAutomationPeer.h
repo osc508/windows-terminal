@@ -32,6 +32,7 @@ Author(s):
 namespace winrt::Microsoft::Terminal::Control::implementation
 {
     struct TermControl;
+    struct SemanticNodeAutomationPeer;
 
     struct TermControlAutomationPeer :
         public winrt::Windows::UI::Xaml::Automation::Peers::FrameworkElementAutomationPeerT<TermControlAutomationPeer,
@@ -42,10 +43,27 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     public:
         TermControlAutomationPeer(winrt::com_ptr<Microsoft::Terminal::Control::implementation::TermControl> owner);
 
+        ~TermControlAutomationPeer();
+
         void RecordKeyEvent(const WORD vkey);
         void Close();
 
+#pragma region OSC 508
+        // The tree a program sent, as it was at the last refresh. Only used on the UI thread.
+        void RefreshSemanticTree();
+        const ::Microsoft::Terminal::Core::Terminal::SemanticTree& SemanticTree() const noexcept { return _semanticTree; }
+        winrt::com_ptr<SemanticNodeAutomationPeer> SemanticNode(uint32_t id) const;
+        winrt::com_ptr<SemanticNodeAutomationPeer> SemanticParent(uint32_t id) const;
+        uint32_t SemanticFocus() const noexcept { return _semanticFocus; }
+        // The core, or null once the terminal has closed.
+        winrt::com_ptr<ControlCore> Core() const;
+        Windows::Foundation::Rect SemanticBounds(uint32_t id) const;
+#pragma endregion
+
 #pragma region FrameworkElementAutomationPeer
+        Windows::Foundation::Collections::IVector<Windows::UI::Xaml::Automation::Peers::AutomationPeer> GetChildrenCore() const;
+        Windows::Foundation::IInspectable GetFocusedElementCore() const;
+        bool HasKeyboardFocusCore() const;
         hstring GetClassNameCore() const;
         Windows::UI::Xaml::Automation::Peers::AutomationControlType GetAutomationControlTypeCore() const;
         hstring GetLocalizedControlTypeCore() const;
@@ -90,5 +108,18 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
         til::rect _controlPadding{};
         til::shared_mutex<std::deque<wchar_t>> _keyEvents;
+
+        void _updateSemanticFocus(uint32_t id);
+        void _announce(std::string_view text, bool assertive);
+
+        ::Microsoft::Terminal::Core::Terminal::SemanticTree _semanticTree;
+        std::unordered_map<uint32_t, winrt::com_ptr<SemanticNodeAutomationPeer>> _semanticNodes; // the ones that are shown
+        std::unordered_map<uint32_t, uint32_t> _semanticParents;
+        std::unordered_map<uint32_t, std::string> _semanticLive;
+        std::optional<std::pair<uint32_t, std::string>> _semanticActiveSaid;
+        uint32_t _semanticFocus = 0; // 0 while the terminal itself has the focus, or nothing in it does
+        // While a program's tree replaces the screen, the terminal's own text isn't exposed. Read on any thread.
+        std::atomic<bool> _semanticTreeReplaces{ false };
+        SafeDispatcherTimer _semanticTimer;
     };
 }

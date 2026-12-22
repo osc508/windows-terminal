@@ -293,6 +293,12 @@ void Terminal::UseAlternateScreenBuffer(const TextAttribute& attrs)
 }
 void Terminal::UseMainScreenBuffer()
 {
+    if (_inAltBuffer())
+    {
+        _semanticTree.screen_changed(false);
+        _semanticTreeAfter();
+    }
+
     // To make UserResize() work as if we're back in the main buffer, we first need to unset
     // _altBuffer, which is used throughout this class as an indicator via _inAltBuffer().
     //
@@ -391,6 +397,8 @@ void Terminal::ShowNotification(const std::wstring_view title, const std::wstrin
 
 void Terminal::NotifyBufferRotation(const int delta)
 {
+    _semanticTreeTop -= delta;
+
     // Update our selection, so it doesn't move as the buffer is cycled
     if (_selection->active)
     {
