@@ -117,14 +117,19 @@ def heard(text, seconds=5):
     return until(lambda: text in events, seconds)
 
 
-assert not find(U.UIA_ClassNamePropertyId, "CASCADIA_HOSTING_WINDOW_CLASS"), "close the other Windows Terminal windows first"
 here = pathlib.Path(__file__).resolve().parent
 proc = subprocess.Popen([exe, sys.executable, str(here / "console.py"), str(pathlib.Path(demo).resolve()), str(log)])
 try:
-    window = until(lambda: find(U.UIA_ClassNamePropertyId, "CASCADIA_HOSTING_WINDOW_CLASS"), 60)
+    # There may be other Windows Terminal windows, such as the one a CI runner runs in.
+    ours = uia.CreateAndCondition(uia.CreatePropertyCondition(U.UIA_ProcessIdPropertyId, proc.pid),
+                                  uia.CreatePropertyCondition(U.UIA_ClassNamePropertyId, "CASCADIA_HOSTING_WINDOW_CLASS"))
+    window = until(lambda: uia.GetRootElement().FindFirst(U.TreeScope_Children, ours) or None, 60)
     if not check(bool(window), "Windows Terminal opens"):
         raise SystemExit(1)
-    ctypes.windll.user32.SetForegroundWindow(window.CurrentNativeWindowHandle)
+    hwnd = window.CurrentNativeWindowHandle
+    press(0xFF)  # Windows only lets a program that had the last input change the foreground window
+    ctypes.windll.user32.SetForegroundWindow(hwnd)
+    check(until(lambda: ctypes.windll.user32.GetForegroundWindow() == hwnd), "it's in the foreground")
     terminal = until(lambda: find(U.UIA_ClassNamePropertyId, "TermControl", window), 30)
     check(bool(terminal), "its terminal is there")
     terminal.SetFocus()
