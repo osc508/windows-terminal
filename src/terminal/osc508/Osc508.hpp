@@ -146,6 +146,7 @@ namespace Microsoft::Console::Osc508
         std::string action(uint32_t id, std::string_view name, uint16_t custom = 0, std::string_view json = {}) const;
         std::string set_value(uint32_t id, std::string_view value) const;
         std::string set_value(uint32_t id, double value) const;
+        std::string set_selection(uint32_t id, uint32_t anchor, uint32_t focus) const;
 
         void set_mode(int mode, bool set, bool alternate_screen, uint64_t now);
 

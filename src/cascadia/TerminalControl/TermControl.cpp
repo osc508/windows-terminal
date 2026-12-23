@@ -1283,6 +1283,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             // create a custom automation peer with this code pattern:
             // (https://docs.microsoft.com/en-us/windows/uwp/design/accessibility/custom-automation-peers)
             _automationPeer = winrt::make_self<implementation::TermControlAutomationPeer>(get_strong());
+            _semanticPeer.store(_automationPeer.get());
             _interactivity->SetUiaEventDispatcher(_automationPeer.get());
             return *_automationPeer;
         }
@@ -1292,8 +1293,14 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     // Method Description:
     // - A program sent an update to its OSC 508 tree. This is called on the output thread, maybe many
     //   times a second, so everything that comes before the UI thread gets to it costs one refresh.
-    void TermControl::_coreSemanticTreeChanged(const IInspectable& /*sender*/, const IInspectable& /*args*/)
+    void TermControl::_coreSemanticTreeChanged(const IInspectable& /*sender*/, const IInspectable& args)
     {
+        // The program is often drawing at the same time, and the refresh would be too late to keep a screen
+        // reader from starting on the text.
+        if (const auto peer{ _semanticPeer.load() }; peer && args)
+        {
+            peer->HoldScreenText(winrt::unbox_value<bool>(args));
+        }
         if (_semanticTreePending.exchange(true))
         {
             return;

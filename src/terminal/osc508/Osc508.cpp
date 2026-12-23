@@ -610,6 +610,14 @@ namespace Microsoft::Console::Osc508
         return action(id, "set_value"sv, 0, json::object({ { "num", value } }).dump());
     }
 
+    std::string
+    Session::set_selection(uint32_t id,
+                           uint32_t anchor,
+                           uint32_t focus) const
+    {
+        return action(id, "set_selection"sv, 0, json::object({ { "anchor", anchor }, { "focus", focus } }).dump());
+    }
+
     void
     Session::set_wanted(uint64_t now)
     {

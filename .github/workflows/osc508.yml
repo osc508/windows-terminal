@@ -44,6 +44,10 @@ jobs:
           cl /nologo /std:c++20 /EHsc /utf-8 /W4 /WX /external:anglebrackets /external:W0 /I_include src/terminal/osc508/Osc508.cpp src/terminal/osc508/test/examples.cpp /Fe:examples.exe
           if ($LASTEXITCODE) { exit 1 }
           ./examples.exe _spec/tests/updates.json _spec/tests/messages.json
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /std:c++20 /EHsc /utf-8 /W4 /WX src/terminal/osc508/test/units.cpp /Fe:units.exe
+          if ($LASTEXITCODE) { exit 1 }
+          ./units.exe
 
   build:
     runs-on: windows-2025-vs2026

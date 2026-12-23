@@ -62,6 +62,17 @@ void Terminal::_semanticTreeAfter()
     {
         ReturnResponse(widen(replies));
     }
+    const auto wasEnabled = std::exchange(_semanticTreeWasEnabled, _semanticTree.enabled());
+    const auto started = _semanticTree.enabled() && !wasEnabled;
+    std::optional<bool> replaces;
+    if (_semanticTree.tree())
+    {
+        replaces = !_semanticTree.tree()->supplement;
+    }
+    else if (started || !_semanticTree.enabled())
+    {
+        replaces = started;
+    }
     if (_semanticTree.tree() != _semanticTreeSeen || _semanticTree.has_announcements())
     {
         _semanticTreeSeen = _semanticTree.tree();
@@ -74,17 +85,17 @@ void Terminal::_semanticTreeAfter()
         }
         if (_pfnSemanticTreeChanged)
         {
-            _pfnSemanticTreeChanged();
+            _pfnSemanticTreeChanged(replaces);
         }
     }
     else if (_pfnSemanticTreeChanged && _semanticTree.enabled())
     {
         // The modes for actions may have changed.
-        _pfnSemanticTreeChanged();
+        _pfnSemanticTreeChanged(replaces);
     }
 }
 
-void Terminal::SetSemanticTreeChangedCallback(std::function<void()> pfn) noexcept
+void Terminal::SetSemanticTreeChangedCallback(std::function<void(std::optional<bool>)> pfn) noexcept
 {
     _pfnSemanticTreeChanged.swap(pfn);
 }
@@ -132,4 +143,10 @@ std::wstring Terminal::SemanticTreeSetValue(const uint32_t id, const double valu
 {
     _assertLocked();
     return widen(_semanticTree.set_value(id, value));
+}
+
+std::wstring Terminal::SemanticTreeSetSelection(const uint32_t id, const uint32_t anchor, const uint32_t focus) const
+{
+    _assertLocked();
+    return widen(_semanticTree.set_selection(id, anchor, focus));
 }

@@ -200,13 +200,16 @@ public:
         bool textActions = false;
     };
     SemanticTree TakeSemanticTree();
-    void SetSemanticTreeChangedCallback(std::function<void()> pfn) noexcept;
+    // It's called with whether a tree replaces the screen, or is about to because a program has started.
+    // Without a value, that's the same as before.
+    void SetSemanticTreeChangedCallback(std::function<void(std::optional<bool>)> pfn) noexcept;
     // These return what to send to the program. The caller sends it after letting go of the lock.
     std::wstring WantSemanticTree();
     std::wstring PollSemanticTree();
     std::wstring SemanticTreeAction(uint32_t id, std::string_view name, uint16_t custom = 0) const;
     std::wstring SemanticTreeSetValue(uint32_t id, std::string_view value) const;
     std::wstring SemanticTreeSetValue(uint32_t id, double value) const;
+    std::wstring SemanticTreeSetSelection(uint32_t id, uint32_t anchor, uint32_t focus) const;
 #pragma endregion
 
     void ClearMark();
@@ -386,11 +389,12 @@ private:
     std::function<void(std::wstring_view, std::wstring_view)> _pfnShowNotification;
     std::function<void()> _pfnClearQuickFix;
     std::function<void(int32_t, int32_t)> _pfnWindowSizeChanged;
-    std::function<void()> _pfnSemanticTreeChanged;
+    std::function<void(std::optional<bool>)> _pfnSemanticTreeChanged;
 
     ::Microsoft::Console::Osc508::Session _semanticTree;
     std::shared_ptr<const ::Microsoft::Console::Osc508::Tree> _semanticTreeSeen;
     til::CoordType _semanticTreeTop = 0;
+    bool _semanticTreeWasEnabled = false;
     void _semanticTreeAfter();
 
     RenderSettings _renderSettings;

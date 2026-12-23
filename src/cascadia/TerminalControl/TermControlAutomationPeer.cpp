@@ -81,6 +81,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
     void TermControlAutomationPeer::RecordKeyEvent(const WORD vkey)
     {
+        _semanticKeyAt = GetTickCount64();
         if (const auto charCode{ MapVirtualKey(vkey, MAPVK_VK_TO_CHAR) })
         {
             if (const auto keyEventChar{ gsl::narrow_cast<wchar_t>(charCode) }; IsReadable({ &keyEventChar, 1 }))
@@ -96,6 +97,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         // This will prevent the `dispatcher.RunAsync` calls below from raising UIA events on the main thread.
         _termControl = {};
         _semanticTimer.Destroy();
+        _semanticSayTimer.Destroy();
     }
 
     // Method Description:
@@ -106,7 +108,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     // - <none>
     void TermControlAutomationPeer::SignalSelectionChanged()
     {
-        if (_semanticTreeReplaces.load(std::memory_order_relaxed))
+        if (_screenTextIsQuiet())
         {
             return;
         }
@@ -136,7 +138,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     // - <none>
     void TermControlAutomationPeer::SignalTextChanged()
     {
-        if (_semanticTreeReplaces.load(std::memory_order_relaxed))
+        if (_screenTextIsQuiet())
         {
             return;
         }
@@ -166,7 +168,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     // - <none>
     void TermControlAutomationPeer::SignalCursorChanged()
     {
-        if (_semanticTreeReplaces.load(std::memory_order_relaxed))
+        if (_screenTextIsQuiet())
         {
             return;
         }
@@ -195,7 +197,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
     void TermControlAutomationPeer::NotifyNewOutput(std::wstring_view newOutput)
     {
-        if (_semanticTreeReplaces.load(std::memory_order_relaxed))
+        if (_screenTextIsQuiet())
         {
             _keyEvents.lock()->clear();
             return;
@@ -673,7 +675,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             }
             RaiseStructureChangedEvent(AutomationStructureChangeType::ChildrenInvalidated, *this);
         }
-        if (tree && before.tree && tree != before.tree)
+        const auto updated = tree && before.tree && tree != before.tree;
+        if (updated)
         {
             for (const auto& [id, peer] : _semanticNodes)
             {
@@ -681,10 +684,23 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             }
         }
 
+        // Everything that's news goes in one notification. Of several at the same moment, UI Automation
+        // only passes on the first to clients that have it coalesce events, as NVDA does.
+        std::string news;
+        auto assertive = false;
+        const auto say = [&](const std::string_view text, const bool important) {
+            if (!text.empty())
+            {
+                news += (news.empty() ? "" : ", ") + std::string{ text };
+                assertive = assertive || important;
+            }
+        };
+        _semanticSayIn = 0;
+
         if (_semanticNodes.empty())
         {
             _semanticLive.clear();
-            _semanticActiveSaid.reset();
+            _semanticActive.reset();
             _updateSemanticFocus(0);
         }
         else
@@ -705,26 +721,53 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             }
             _updateSemanticFocus(control->_focused ? focus : 0);
 
+            // Names come after the focus, so that a screen reader doesn't say the new name of something
+            // that the user has just left. It does say that of what has the focus, but not all of fifty.
+            const auto nameOf = [](const Tree& in, const Node& node) {
+                return SemanticNodeAutomationPeer::NameOf(in, node).value_or("");
+            };
+            for (const auto& [id, peer] : _semanticNodes)
+            {
+                const auto was = updated && id != _semanticFocus ? before.tree->get(id) : nullptr;
+                if (!was)
+                {
+                    continue;
+                }
+                const auto old = nameOf(*before.tree, *was);
+                if (const auto name = nameOf(*tree, *tree->get(id)); name != old)
+                {
+                    peer->RaiseNameChange(old, name);
+                }
+            }
+            if (const auto node = tree->get(_semanticFocus))
+            {
+                if (auto name = nameOf(*tree, *node); name != _semanticFocusName.text && _maySay(_semanticFocusName.pace))
+                {
+                    _semanticFocusPeer->RaiseNameChange(_semanticFocusName.text, name);
+                    _semanticFocusName.text = std::move(name);
+                }
+            }
+
             // The focus stays in a text field while the user moves through a list they're filtering, so
             // they wouldn't hear the current item without this.
             if (active && focused.is_text_field())
             {
                 std::string text;
                 appendText(*tree, _semanticNodes, *tree->get(*active), text);
-                auto said = std::pair{ *active, std::move(text) };
-                if (_semanticActiveSaid != said)
+                if ((_semanticActive != active || _semanticActiveSaid.text != text) && _maySay(_semanticActiveSaid.pace))
                 {
-                    _announce(said.second, false);
-                    _semanticActiveSaid = std::move(said);
+                    say(text, false);
+                    _semanticActive = active;
+                    _semanticActiveSaid.text = std::move(text);
                 }
             }
             else
             {
-                _semanticActiveSaid.reset();
+                _semanticActive.reset();
             }
 
             // Live regions. What's there when a program appears isn't news, unless it's an alert.
-            std::unordered_map<uint32_t, std::string> live;
+            std::unordered_map<uint32_t, Spoken> live;
             for (const auto& [id, peer] : _semanticNodes)
             {
                 const auto& node = *tree->get(id);
@@ -733,12 +776,23 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                 {
                     continue;
                 }
-                auto& text = live[id];
-                appendText(*tree, _semanticNodes, node, text);
                 const auto old = _semanticLive.find(id);
-                if (old != _semanticLive.end() ? old->second != text : !first || liveness == Live::eASSERTIVE)
+                const auto isNew = old == _semanticLive.end();
+                auto& region = live[id];
+                if (!isNew)
                 {
-                    _announce(text, liveness == Live::eASSERTIVE);
+                    region = old->second;
+                }
+                std::string text;
+                appendText(*tree, _semanticNodes, node, text);
+                if (isNew && first && liveness != Live::eASSERTIVE)
+                {
+                    region.text = std::move(text);
+                }
+                else if (text != region.text && (text.empty() || _maySay(region.pace)))
+                {
+                    say(text, liveness == Live::eASSERTIVE);
+                    region.text = std::move(text);
                 }
             }
             _semanticLive = std::move(live);
@@ -746,19 +800,44 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
         for (const auto& announcement : _semanticTree.announcements)
         {
-            _announce(announcement.text, announcement.assertive);
+            say(announcement.text, announcement.assertive);
+        }
+        _announce(news, assertive);
+
+        // What had to wait is said by another refresh, with whatever is there by then.
+        if (_semanticSayIn == 0)
+        {
+            _semanticSayTimer.Stop();
+        }
+        else
+        {
+            _semanticSayTimer.Interval(std::chrono::milliseconds{ _semanticSayIn });
+            _semanticSayTimer.Tick([weakThis{ get_weak() }](auto&&, auto&&) {
+                if (const auto self{ weakThis.get() })
+                {
+                    self->_semanticSayTimer.Stop();
+                    self->RefreshSemanticTree();
+                }
+            });
+            _semanticSayTimer.Start();
         }
     }
     CATCH_LOG()
 
     void TermControlAutomationPeer::_updateSemanticFocus(const uint32_t id)
     {
-        if (const auto old = std::exchange(_semanticFocus, id); old == id)
+        // A node that got another role has another peer, which is news to a screen reader.
+        auto peer = SemanticNode(id);
+        const auto old = std::exchange(_semanticFocus, id);
+        if (old == id && peer == _semanticFocusPeer)
         {
             return;
         }
-        if (const auto peer = SemanticNode(id))
+        _semanticFocusPeer = peer;
+        if (peer)
         {
+            const auto& tree = *_semanticTree.tree;
+            _semanticFocusName = { .text = SemanticNodeAutomationPeer::NameOf(tree, *tree.get(id)).value_or("") };
             peer->RaiseAutomationEvent(AutomationEvents::AutomationFocusChanged);
         }
         else if (const auto control{ _termControl.get() }; control && control->_focused)
@@ -767,8 +846,32 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         }
     }
 
-    // Only the terminal in use gets to speak. It speaks through the node with the focus, because NVDA has
-    // its own handling for notifications from a terminal.
+    void TermControlAutomationPeer::HoldScreenText(const bool hold) noexcept
+    {
+        // If the tree doesn't come, the text is only late.
+        _screenTextHeldUntil.store(hold ? GetTickCount64() + 1000 : 0, std::memory_order_relaxed);
+    }
+
+    bool TermControlAutomationPeer::_screenTextIsQuiet() const noexcept
+    {
+        return _semanticTreeReplaces.load(std::memory_order_relaxed) || GetTickCount64() < _screenTextHeldUntil.load(std::memory_order_relaxed);
+    }
+
+    // Whether it's time to say something again. If it isn't, there will be another refresh when it is.
+    bool TermControlAutomationPeer::_maySay(::Microsoft::Console::Osc508::Pace& pace)
+    {
+        const auto now = GetTickCount64();
+        if (const auto wait = pace.wait(now, _semanticKeyAt))
+        {
+            _semanticSayIn = _semanticSayIn ? std::min(_semanticSayIn, wait) : wait;
+            return false;
+        }
+        pace.said_at = now;
+        return true;
+    }
+
+    // Only the terminal in use gets to speak. It speaks through the node with the focus, or something else
+    // that's part of it, because NVDA ignores notifications from a terminal other than for its text.
     void TermControlAutomationPeer::_announce(const std::string_view text, const bool assertive)
     {
         const auto control{ _termControl.get() };
@@ -780,6 +883,10 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         if (const auto peer = SemanticNode(_semanticFocus))
         {
             speaker = *peer;
+        }
+        else if (const auto own = FrameworkElementAutomationPeerT::GetChildrenCore(); own && own.Size() > 0)
+        {
+            speaker = own.GetAt(0); // the scroll bar
         }
         speaker.RaiseNotificationEvent(AutomationNotificationKind::Other,
                                        assertive ? AutomationNotificationProcessing::ImportantAll : AutomationNotificationProcessing::All,

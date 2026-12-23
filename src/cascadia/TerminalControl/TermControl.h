@@ -258,6 +258,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         // (C++ class members are destroyed in reverse order.)
         // Further, the TermControlAutomationPeer must be destructed after _uiaEngine!
         winrt::com_ptr<Control::implementation::TermControlAutomationPeer> _automationPeer{ nullptr };
+        std::atomic<Control::implementation::TermControlAutomationPeer*> _semanticPeer{ nullptr }; // the same, for other threads
         winrt::com_ptr<Control::implementation::ControlInteractivity> _interactivity{ nullptr };
         winrt::com_ptr<Control::implementation::ControlCore> _core{ nullptr };
         Control::IKeyBindings _keyBindings{ nullptr };

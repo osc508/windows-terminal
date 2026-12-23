@@ -8,6 +8,7 @@
 #pragma once
 
 #include "TermControlAutomationPeer.h"
+#include "../../terminal/osc508/TextUnits.hpp"
 
 namespace winrt::Microsoft::Terminal::Control::implementation
 {
@@ -28,8 +29,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
         const std::string& Role() const noexcept { return _role; }
         Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple Provider() const;
-        // Tells listeners what's different from the last refresh.
+        // Tells listeners what's different from the last refresh, except for the name.
         void RaiseChanges(const Tree& before, const Tree& now);
+        void RaiseNameChange(const std::string& before, const std::string& now);
 
         static std::optional<std::string> NameOf(const Tree& tree, const Node& node);
 
@@ -89,6 +91,12 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         bool Accepts(std::string_view action) const;
         void Act(std::string_view action) const;
         void SetNumber(double value) const;
+
+        // Whether the node has text that a screen reader can move through.
+        static bool HasText(const Node& node) noexcept;
+        ::Microsoft::Console::Osc508::FieldText Text() const;
+        std::optional<::Microsoft::Console::Osc508::TextRange> SelectedText() const;
+        void SelectText(::Microsoft::Console::Osc508::TextRange range) const;
 
     private:
         winrt::weak_ref<TermControlAutomationPeer> _terminal;

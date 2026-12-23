@@ -4,7 +4,9 @@
 #include "pch.h"
 #include "SemanticNodeAutomationPeer.h"
 
+#include "SemanticTextRange.h"
 #include "TermControl.h"
+#include "../../types/inc/CodepointWidthDetector.hpp"
 
 #include <UIAutomationCoreApi.h> // UIA_E_NOTSUPPORTED
 
@@ -103,11 +105,6 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     static bool isAnyOf(const std::string_view role, const std::initializer_list<std::string_view> roles)
     {
         return std::ranges::find(roles, role) != roles.end();
-    }
-
-    static bool isSelectionItem(const Node& node)
-    {
-        return node.selected || isAnyOf(node.role, { "option"sv, "tab"sv, "treeitem"sv });
     }
 
     static bool isToggle(const Node& node)
@@ -237,11 +234,16 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         return std::nullopt;
     }
 
+    void SemanticNodeAutomationPeer::RaiseNameChange(const std::string& before, const std::string& now)
+    {
+        RaisePropertyChangedEvent(AutomationElementIdentifiers::NameProperty(), box_value(to_hstring(before)), box_value(to_hstring(now)));
+    }
+
     void SemanticNodeAutomationPeer::RaiseChanges(const Tree& before, const Tree& now)
     {
         const auto was = before.get(_id);
         const auto is = now.get(_id);
-        if (!was || !is)
+        if (!was || !is || was == is)
         {
             return;
         }
@@ -251,18 +253,23 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                 RaisePropertyChangedEvent(property, box_value(a), box_value(b));
             }
         };
-        changed(AutomationElementIdentifiers::NameProperty(),
-                to_hstring(NameOf(before, *was).value_or("")),
-                to_hstring(NameOf(now, *is).value_or("")));
-        if (was == is)
-        {
-            return;
-        }
         changed(AutomationElementIdentifiers::IsEnabledProperty(), !was->disabled, !is->disabled);
         changed(AutomationElementIdentifiers::HelpTextProperty(), to_hstring(was->description.value_or("")), to_hstring(is->description.value_or("")));
         if (was->value && is->value)
         {
             changed(ValuePatternIdentifiers::ValueProperty(), to_hstring(*was->value), to_hstring(*is->value));
+        }
+        if (HasText(*was) && HasText(*is))
+        {
+            const auto edited = was->value != is->value;
+            if (edited)
+            {
+                RaiseAutomationEvent(AutomationEvents::TextPatternOnTextChanged);
+            }
+            if (edited || was->sel->anchor != is->sel->anchor || was->sel->focus != is->sel->focus)
+            {
+                RaiseAutomationEvent(AutomationEvents::TextPatternOnTextSelectionChanged);
+            }
         }
         if (was->num && is->num)
         {
@@ -327,7 +334,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             offered = isToggle(*node);
             break;
         case PatternInterface::SelectionItem:
-            offered = isSelectionItem(*node);
+            // Without this field nobody knows, and a screen reader would say "not selected".
+            offered = node->selected.has_value();
             break;
         case PatternInterface::Selection:
             offered = isAnyOf(_role, { "listbox"sv, "tablist"sv, "tree"sv, "grid"sv });
@@ -340,8 +348,18 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             break;
         case PatternInterface::Value:
             // A value that's already the name would be said twice.
-            offered = node->is_text_field() || (node->value && (node->label || !node->labelled_by.empty()));
+            offered = node->is_text_field() || (!HasText(*node) && node->value && (node->label || !node->labelled_by.empty()));
             break;
+        case PatternInterface::Text:
+        {
+            if (!HasText(*node))
+            {
+                return nullptr;
+            }
+            winrt::com_ptr<SemanticNodeAutomationPeer> self;
+            self.copy_from(const_cast<SemanticNodeAutomationPeer*>(this));
+            return winrt::make<SemanticTextProvider>(std::move(self));
+        }
         case PatternInterface::RangeValue:
         {
             if (!node->num)
@@ -475,8 +493,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
     bool SemanticNodeAutomationPeer::IsControlElementCore() const
     {
-        // A generic node only holds others together, unless it has something to say.
-        return controlType(_role) != AutomationControlType::Group || !GetNameCore().empty();
+        // A generic node only holds others together, unless it has something to say. So does a row.
+        return (controlType(_role) != AutomationControlType::Group && _role != "row") || !GetNameCore().empty();
     }
 
     bool SemanticNodeAutomationPeer::IsDataValidForFormCore() const
@@ -500,7 +518,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     {
         const auto node = Current();
         return node && !node->disabled &&
-               (HasKeyboardFocusCore() || !node->actions.empty() || node->is_text_field() || isSelectionItem(*node));
+               (HasKeyboardFocusCore() || !node->actions.empty() || node->is_text_field() || node->selected);
     }
 
     bool SemanticNodeAutomationPeer::IsOffscreenCore() const
@@ -533,6 +551,60 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     void SemanticNodeAutomationPeer::ShowContextMenuCore() const
     {
         Act("show_context_menu"sv);
+    }
+#pragma endregion
+
+#pragma region Text
+    // Without a caret there's nothing to follow, and reading the value is all that's left.
+    bool SemanticNodeAutomationPeer::HasText(const Node& node) noexcept
+    {
+        return node.sel && (node.is_text_field() || (node.value && isAnyOf(node.role, { "document"sv, "code"sv, "log"sv })));
+    }
+
+    FieldText SemanticNodeAutomationPeer::Text() const
+    {
+        FieldText field;
+        if (const auto node = Current(); node && node->value)
+        {
+            field.text = std::wstring{ to_hstring(*node->value) };
+        }
+        for (GraphemeState state; !field.text.empty();)
+        {
+            const auto more = CodepointWidthDetector::Singleton().GraphemeNext(state, field.text);
+            if (state.len > 0)
+            {
+                field.characters.emplace_back(state.beg - field.text.data());
+            }
+            if (!more)
+            {
+                break;
+            }
+        }
+        return field;
+    }
+
+    std::optional<TextRange> SemanticNodeAutomationPeer::SelectedText() const
+    {
+        const auto node = Current();
+        if (!node || !node->sel)
+        {
+            return std::nullopt;
+        }
+        const auto text = to_hstring(node->value.value_or(""));
+        const auto [first, last] = std::minmax(node->sel->anchor, node->sel->focus);
+        return TextRange{ utf16_offset(text, first), utf16_offset(text, last) };
+    }
+
+    void SemanticNodeAutomationPeer::SelectText(TextRange range) const
+    {
+        const auto terminal = _terminal.get();
+        const auto core = terminal ? terminal->Core() : nullptr;
+        const auto field = Text();
+        range.clamp(field);
+        if (!core || !core->SemanticTreeSetSelection(_id, code_point_offset(field.text, range.start), code_point_offset(field.text, range.end)))
+        {
+            throw winrt::hresult_error(UIA_E_NOTSUPPORTED);
+        }
     }
 #pragma endregion
 

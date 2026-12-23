@@ -54,6 +54,7 @@
     </ClInclude>
     <ClInclude Include="TermControlAutomationPeer.h" />
     <ClInclude Include="SemanticNodeAutomationPeer.h" />
+    <ClInclude Include="SemanticTextRange.h" />
     <ClInclude Include="XamlUiaTextRange.h" />
   </ItemGroup>
   <!-- ========================= Cpp Files ======================== -->
@@ -87,6 +88,7 @@
     <ClCompile Include="$(GeneratedFilesDir)module.g.cpp" />
     <ClCompile Include="TermControlAutomationPeer.cpp" />
     <ClCompile Include="SemanticNodeAutomationPeer.cpp" />
+    <ClCompile Include="SemanticTextRange.cpp" />
     <ClCompile Include="XamlUiaTextRange.cpp" />
   </ItemGroup>
   <!-- ========================= idl Files ======================== -->
