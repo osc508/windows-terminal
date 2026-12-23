@@ -494,9 +494,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                 children.Append(*root);
             }
         }
-        if (_semanticSpeaker)
+        else if (_semanticSpeaker)
         {
-            children.Append(*_semanticSpeaker); // it isn't in the control view
+            children.Append(*_semanticSpeaker);
         }
         // The control's own children, such as the scroll bar
         if (const auto own = FrameworkElementAutomationPeerT::GetChildrenCore())
@@ -924,7 +924,11 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             if (!_semanticSpeaker)
             {
-                _semanticSpeaker = winrt::make_self<SemanticNodeAutomationPeer>(get_weak(), ::Microsoft::Console::Osc508::Node{});
+                // It has to be in the control view. If it isn't, clients are told that the event comes from the
+                // nearest element that is, which is the terminal.
+                ::Microsoft::Console::Osc508::Node status;
+                status.role = "status";
+                _semanticSpeaker = winrt::make_self<SemanticNodeAutomationPeer>(get_weak(), status);
             }
             GetChildren(); // or XAML doesn't know that it's part of the terminal
             speaker = _semanticSpeaker;
