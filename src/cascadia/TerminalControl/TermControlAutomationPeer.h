@@ -122,7 +122,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         void _updateSemanticFocus(uint32_t id);
         bool _screenTextIsQuiet() const noexcept;
         bool _maySay(::Microsoft::Console::Osc508::Pace& pace);
-        void _announce(std::string_view text, bool assertive);
+        void _announceNews();
 
         ::Microsoft::Terminal::Core::Terminal::SemanticTree _semanticTree;
         std::unordered_map<uint32_t, winrt::com_ptr<SemanticNodeAutomationPeer>> _semanticNodes; // the ones that are shown
@@ -133,7 +133,14 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         uint32_t _semanticFocus = 0; // 0 while the terminal itself has the focus, or nothing in it does
         winrt::com_ptr<SemanticNodeAutomationPeer> _semanticFocusPeer; // a node gets a new one with a new role
         Spoken _semanticFocusName;
+        winrt::com_ptr<SemanticNodeAutomationPeer> _semanticSpeaker; // for announcements without a tree
+        std::vector<std::string> _semanticNews; // what's waiting to be announced
+        std::string _semanticNewsItem; // and the current item of a text field, which comes before it
+        bool _semanticNewsAssertive = false;
+        ::Microsoft::Console::Osc508::Pace _semanticNewsPace;
+        uint64_t _semanticFocusAt = 0; // when the focus last moved
         uint64_t _semanticKeyAt = 0; // when the user last pressed a key
+        bool _semanticKeyMoves = false; // whether that key moves through a list
         uint64_t _semanticSayIn = 0; // milliseconds until something that had to wait can be said, or 0
         // While a program's tree replaces the screen, the terminal's own text isn't exposed. Read on any thread.
         std::atomic<bool> _semanticTreeReplaces{ false };

@@ -174,8 +174,8 @@ try:
         invoke.Invoke()
         check(until(lambda: "recv [4, 0, 12, 1]" in log.read_text()), "invoking it clicks it in the program")
         check(until(lambda: focused() == "gamma"), "and the focus follows")
-    pattern(node(13), "SelectionItem").Select()
-    check(until(lambda: "recv [4, 0, 13, 2]" in log.read_text()), "selecting delta focuses it in the program")
+    node(13).SetFocus()
+    check(until(lambda: "recv [4, 0, 13, 2]" in log.read_text()), "focusing delta focuses it in the program")
 
     pattern(node(2), "Value").SetValue("ta")
     check(until(lambda: not node(10)), "setting the filter's value takes alpha away")

@@ -861,16 +861,14 @@ namespace Microsoft::Console::Osc508
             m_announce_count = 0;
         }
         auto announcement = Announcement{ std::move(*said), field(message, "priority") == "assertive" };
-        if (m_announce_count < k_announcements_per_second)
-        {
-            ++m_announce_count;
-            m_announcements.push_back(std::move(announcement));
-        }
-        else if (!m_announcements.empty())
+        if (m_announce_count >= k_announcements_per_second && !m_announcements.empty())
         {
             /* Too many, so the latest replaces the last one waiting. */
             m_announcements.back() = std::move(announcement);
+            return;
         }
+        ++m_announce_count;
+        m_announcements.push_back(std::move(announcement));
     }
 
 } // namespace Microsoft::Console::Osc508

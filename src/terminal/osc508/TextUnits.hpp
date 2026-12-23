@@ -159,11 +159,11 @@ namespace Microsoft::Console::Osc508
 
     /* When to say something that keeps changing (§11.2, §12.7). What follows a
      * key press is an answer to it, so that's said at once. Anything else waits
-     * a few seconds after the last time, or it would never stop talking. */
+     * a second after the last time, or it would never stop talking. */
     struct Pace
     {
         static constexpr uint64_t k_gap_after_key = 100;
-        static constexpr uint64_t k_gap = 3000;
+        static constexpr uint64_t k_gap = 1000;
 
         std::optional<uint64_t> said_at;
 

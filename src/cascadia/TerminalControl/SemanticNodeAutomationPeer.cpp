@@ -102,6 +102,13 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         return it == types.end() ? AutomationControlType::Group : it->second;
     }
 
+    static AutomationControlType controlType(const Node& node)
+    {
+        // A combo box that takes typing is an edit control, as the one inside a native combo box is. NVDA
+        // doesn't echo what's typed in anything else.
+        return node.role == "combobox" && node.is_text_field() ? AutomationControlType::Edit : controlType(node.role);
+    }
+
     static bool isAnyOf(const std::string_view role, const std::initializer_list<std::string_view> roles)
     {
         return std::ranges::find(roles, role) != roles.end();
@@ -140,8 +147,14 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     SemanticNodeAutomationPeer::SemanticNodeAutomationPeer(winrt::weak_ref<TermControlAutomationPeer> terminal, const Node& node) :
         _terminal{ std::move(terminal) },
         _id{ node.id },
-        _role{ node.role }
+        _role{ node.role },
+        _type{ controlType(node) }
     {
+    }
+
+    bool SemanticNodeAutomationPeer::Fits(const Node& node) const
+    {
+        return _role == node.role && _type == controlType(node);
     }
 
     XamlProvider SemanticNodeAutomationPeer::Provider() const
@@ -314,7 +327,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
     AutomationControlType SemanticNodeAutomationPeer::GetAutomationControlTypeCore() const
     {
-        return controlType(_role);
+        return _type;
     }
 
     IInspectable SemanticNodeAutomationPeer::GetPatternCore(const PatternInterface pattern) const
@@ -494,7 +507,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     bool SemanticNodeAutomationPeer::IsControlElementCore() const
     {
         // A generic node only holds others together, unless it has something to say. So does a row.
-        return (controlType(_role) != AutomationControlType::Group && _role != "row") || !GetNameCore().empty();
+        return (_type != AutomationControlType::Group && _role != "row") || !GetNameCore().empty();
     }
 
     bool SemanticNodeAutomationPeer::IsDataValidForFormCore() const

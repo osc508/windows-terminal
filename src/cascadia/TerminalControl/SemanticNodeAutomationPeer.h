@@ -27,7 +27,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
         SemanticNodeAutomationPeer(winrt::weak_ref<TermControlAutomationPeer> terminal, const Node& node);
 
-        const std::string& Role() const noexcept { return _role; }
+        // Whether the peer still does for the node. What an element is can't change, so if not it needs a new one.
+        bool Fits(const Node& node) const;
         Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple Provider() const;
         // Tells listeners what's different from the last refresh, except for the name.
         void RaiseChanges(const Tree& before, const Tree& now);
@@ -102,5 +103,6 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         winrt::weak_ref<TermControlAutomationPeer> _terminal;
         uint32_t _id;
         std::string _role;
+        Windows::UI::Xaml::Automation::Peers::AutomationControlType _type;
     };
 }

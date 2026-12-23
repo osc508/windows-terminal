@@ -77,7 +77,7 @@ int main()
     auto pace = Pace{};
     expect("the first is said at once", pace.wait(5000, 0) == 0);
     pace.said_at = 5000;
-    expect("the next waits", pace.wait(5020, 4900) == 2980);
+    expect("the next waits", pace.wait(5020, 4900) == 980);
     expect("unless a key was pressed", pace.wait(5200, 5150) == 0);
 
     std::printf("%d failed\n", failures);

@@ -82,6 +82,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     void TermControlAutomationPeer::RecordKeyEvent(const WORD vkey)
     {
         _semanticKeyAt = GetTickCount64();
+        _semanticKeyMoves = vkey == VK_UP || vkey == VK_DOWN || vkey == VK_PRIOR || vkey == VK_NEXT;
         if (const auto charCode{ MapVirtualKey(vkey, MAPVK_VK_TO_CHAR) })
         {
             if (const auto keyEventChar{ gsl::narrow_cast<wchar_t>(charCode) }; IsReadable({ &keyEventChar, 1 }))
@@ -246,7 +247,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         // [2] AutomationNotificationProcessing::All --> ensures it can be interrupted by keyboard events
         // [3] Do not "RunAsync(...).get()". For whatever reason, this causes NVDA to just not receive "SignalTextChanged()"'s events.
         dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Normal, [weakThis{ get_weak() }, sanitizedCopy{ hstring{ sanitized } }]() {
-            if (auto strongThis{ weakThis.get() })
+            // A program's tree may have replaced the text in the meantime.
+            if (auto strongThis{ weakThis.get() }; strongThis && !strongThis->_screenTextIsQuiet())
             {
                 if (auto control{ strongThis->_termControl.get() })
                 {
@@ -492,6 +494,10 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                 children.Append(*root);
             }
         }
+        if (_semanticSpeaker)
+        {
+            children.Append(*_semanticSpeaker); // it isn't in the control view
+        }
         // The control's own children, such as the scroll bar
         if (const auto own = FrameworkElementAutomationPeerT::GetChildrenCore())
         {
@@ -641,7 +647,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                     continue;
                 }
                 auto peer = SemanticNode(node.id);
-                if (!peer || peer->Role() != node.role)
+                if (!peer || !peer->Fits(node))
                 {
                     peer = winrt::make_self<SemanticNodeAutomationPeer>(get_weak(), node);
                 }
@@ -684,15 +690,16 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             }
         }
 
-        // Everything that's news goes in one notification. Of several at the same moment, UI Automation
-        // only passes on the first to clients that have it coalesce events, as NVDA does.
-        std::string news;
-        auto assertive = false;
-        const auto say = [&](const std::string_view text, const bool important) {
+        const auto say = [&](std::string text, const bool assertive) {
             if (!text.empty())
             {
-                news += (news.empty() ? "" : ", ") + std::string{ text };
-                assertive = assertive || important;
+                // Of a flood, the last few are enough.
+                if (_semanticNews.size() == 4)
+                {
+                    _semanticNews.erase(_semanticNews.begin());
+                }
+                _semanticNews.push_back(std::move(text));
+                _semanticNewsAssertive = _semanticNewsAssertive || assertive;
             }
         };
         _semanticSayIn = 0;
@@ -756,7 +763,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                 appendText(*tree, _semanticNodes, *tree->get(*active), text);
                 if ((_semanticActive != active || _semanticActiveSaid.text != text) && _maySay(_semanticActiveSaid.pace))
                 {
-                    say(text, false);
+                    _semanticNewsItem = text;
                     _semanticActive = active;
                     _semanticActiveSaid.text = std::move(text);
                 }
@@ -785,7 +792,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                 }
                 std::string text;
                 appendText(*tree, _semanticNodes, node, text);
-                if (isNew && first && liveness != Live::eASSERTIVE)
+                // A screen reader says by itself what changes about what has the focus, other than text it can edit.
+                const auto isHeard = id == _semanticFocus && !SemanticNodeAutomationPeer::HasText(node);
+                if (isHeard || (isNew && first && liveness != Live::eASSERTIVE))
                 {
                     region.text = std::move(text);
                 }
@@ -802,7 +811,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             say(announcement.text, announcement.assertive);
         }
-        _announce(news, assertive);
+        _announceNews();
 
         // What had to wait is said by another refresh, with whatever is there by then.
         if (_semanticSayIn == 0)
@@ -834,6 +843,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             return;
         }
         _semanticFocusPeer = peer;
+        _semanticFocusAt = GetTickCount64();
         if (peer)
         {
             const auto& tree = *_semanticTree.tree;
@@ -872,26 +882,59 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
     // Only the terminal in use gets to speak. It speaks through the node with the focus, or something else
     // that's part of it, because NVDA ignores notifications from a terminal other than for its text.
-    void TermControlAutomationPeer::_announce(const std::string_view text, const bool assertive)
+    void TermControlAutomationPeer::_announceNews()
     {
         const auto control{ _termControl.get() };
-        if (!control || !control->_focused || text.empty())
+        if (!control || !control->_focused)
         {
+            _semanticNewsItem.clear();
+            _semanticNews.clear();
+        }
+        if (_semanticNewsItem.empty() && _semanticNews.empty())
+        {
+            _semanticNewsAssertive = false;
             return;
         }
-        AutomationPeer speaker = *this;
-        if (const auto peer = SemanticNode(_semanticFocus))
+
+        // Everything goes in one notification, and not right after another. Of several at the same moment, UI
+        // Automation only passes on the first to clients that have it coalesce events, as NVDA does.
+        // What comes along with a new focus is held back too, or the new focus would cut it off.
+        static constexpr uint64_t gapAfterFocus = 150;
+        const auto now = GetTickCount64();
+        const auto sinceFocus = now - _semanticFocusAt;
+        if (const auto wait = std::max(_semanticNewsPace.wait(now, now), sinceFocus < gapAfterFocus ? gapAfterFocus - sinceFocus : 0))
         {
-            speaker = *peer;
+            _semanticSayIn = _semanticSayIn ? std::min(_semanticSayIn, wait) : wait;
+            return;
         }
-        else if (const auto own = FrameworkElementAutomationPeerT::GetChildrenCore(); own && own.Size() > 0)
+        _semanticNewsPace.said_at = now;
+
+        // NVDA reads a text field's line again after an arrow key, in case the caret moved to another. When the
+        // key was for the list, this cuts that short. After typing, it would cut off the echo of the key.
+        const auto interrupts = !_semanticNewsItem.empty() && _semanticKeyMoves;
+        auto text = std::exchange(_semanticNewsItem, {});
+        for (const auto& news : std::exchange(_semanticNews, {}))
         {
-            speaker = own.GetAt(0); // the scroll bar
+            text += (text.empty() ? "" : ", ") + news;
         }
-        speaker.RaiseNotificationEvent(AutomationNotificationKind::Other,
-                                       assertive ? AutomationNotificationProcessing::ImportantAll : AutomationNotificationProcessing::All,
-                                       to_hstring(text),
-                                       L"SemanticTreeAnnouncement");
+        const auto assertive = std::exchange(_semanticNewsAssertive, false);
+
+        auto speaker = SemanticNode(_semanticFocus);
+        if (!speaker)
+        {
+            if (!_semanticSpeaker)
+            {
+                _semanticSpeaker = winrt::make_self<SemanticNodeAutomationPeer>(get_weak(), ::Microsoft::Console::Osc508::Node{});
+            }
+            GetChildren(); // or XAML doesn't know that it's part of the terminal
+            speaker = _semanticSpeaker;
+        }
+        using Processing = AutomationNotificationProcessing;
+        AutomationPeer{ *speaker }.RaiseNotificationEvent(AutomationNotificationKind::Other,
+                                                       interrupts ? (assertive ? Processing::ImportantMostRecent : Processing::MostRecent) :
+                                                                    (assertive ? Processing::ImportantAll : Processing::All),
+                                                       to_hstring(text),
+                                                       L"SemanticTreeAnnouncement");
     }
 #pragma endregion
 }
