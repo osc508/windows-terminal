@@ -140,6 +140,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         ::Microsoft::Console::Osc508::Pace _semanticNewsPace;
         uint64_t _semanticFocusAt = 0; // when the focus last moved
         uint64_t _semanticKeyAt = 0; // when the user last pressed a key
+        uint64_t _semanticQuietUntil = 0; // until when only alerts are announced
         bool _semanticKeyMoves = false; // whether that key moves through a list
         uint64_t _semanticSayIn = 0; // milliseconds until something that had to wait can be said, or 0
         // While a program's tree replaces the screen, the terminal's own text isn't exposed. Read on any thread.

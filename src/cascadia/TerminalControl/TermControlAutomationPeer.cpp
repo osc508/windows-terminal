@@ -726,6 +726,15 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             {
                 focus = *active;
             }
+            // Ticking an item often changes a count too. A screen reader says the count first, unless it
+            // comes a little later.
+            if (updated && focus == _semanticFocus)
+            {
+                if (const auto was = before.tree->get(focus); was && was->checked != tree->get(focus)->checked)
+                {
+                    _semanticQuietUntil = GetTickCount64() + 150;
+                }
+            }
             _updateSemanticFocus(control->_focused ? focus : 0);
 
             // Names come after the focus, so that a screen reader doesn't say the new name of something
@@ -797,6 +806,11 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                 if (isHeard || (isNew && first && liveness != Live::eASSERTIVE))
                 {
                     region.text = std::move(text);
+                }
+                else if (const auto time = GetTickCount64(); text != region.text && !text.empty() && liveness != Live::eASSERTIVE && time < _semanticQuietUntil)
+                {
+                    const auto wait = _semanticQuietUntil - time;
+                    _semanticSayIn = _semanticSayIn == 0 ? wait : std::min(_semanticSayIn, wait);
                 }
                 else if (text != region.text && (text.empty() || _maySay(region.pace)))
                 {
