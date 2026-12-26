@@ -1,0 +1,108 @@
+// Copyright (c) 2026 Henry Catalini Smith.
+// Licensed under the MIT license.
+
+// A node of the tree a program sent with OSC 508 (https://osc508.github.io/spec/), as UI Automation
+// sees it. It has no XAML element behind it. The TermControlAutomationPeer owns these and the tree,
+// and a node keeps its peer for as long as it stays in the tree with the same role.
+
+#pragma once
+
+#include "TermControlAutomationPeer.h"
+#include "../../terminal/osc508/TextUnits.hpp"
+
+namespace winrt::Microsoft::Terminal::Control::implementation
+{
+    struct SemanticNodeAutomationPeer :
+        public winrt::Windows::UI::Xaml::Automation::Peers::AutomationPeerT<SemanticNodeAutomationPeer,
+                                                                            winrt::Windows::UI::Xaml::Automation::Provider::IInvokeProvider,
+                                                                            winrt::Windows::UI::Xaml::Automation::Provider::IToggleProvider,
+                                                                            winrt::Windows::UI::Xaml::Automation::Provider::ISelectionItemProvider,
+                                                                            winrt::Windows::UI::Xaml::Automation::Provider::ISelectionProvider,
+                                                                            winrt::Windows::UI::Xaml::Automation::Provider::IExpandCollapseProvider,
+                                                                            winrt::Windows::UI::Xaml::Automation::Provider::IScrollItemProvider,
+                                                                            winrt::Windows::UI::Xaml::Automation::Provider::IValueProvider>
+    {
+        using Tree = ::Microsoft::Console::Osc508::Tree;
+        using Node = ::Microsoft::Console::Osc508::Node;
+
+        SemanticNodeAutomationPeer(winrt::weak_ref<TermControlAutomationPeer> terminal, const Node& node);
+
+        // Whether the peer still does for the node. What an element is can't change, so if not it needs a new one.
+        bool Fits(const Node& node) const;
+        Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple Provider() const;
+        // Tells listeners what's different from the last refresh, except for the name.
+        void RaiseChanges(const Tree& before, const Tree& now);
+        void RaiseNameChange(const std::string& before, const std::string& now);
+
+        static std::optional<std::string> NameOf(const Tree& tree, const Node& node);
+
+#pragma region AutomationPeer
+        Windows::Foundation::Collections::IVector<Windows::UI::Xaml::Automation::Peers::AutomationPeer> GetChildrenCore() const;
+        Windows::UI::Xaml::Automation::Peers::AutomationControlType GetAutomationControlTypeCore() const;
+        Windows::Foundation::IInspectable GetPatternCore(Windows::UI::Xaml::Automation::Peers::PatternInterface pattern) const;
+        Windows::UI::Xaml::Automation::Peers::AutomationHeadingLevel GetHeadingLevelCore() const;
+        Windows::UI::Xaml::Automation::Peers::AutomationLiveSetting GetLiveSettingCore() const;
+        Windows::Foundation::Rect GetBoundingRectangleCore() const;
+        Windows::Foundation::Point GetClickablePointCore() const;
+        Windows::Foundation::IInspectable GetFocusedElementCore() const;
+        hstring GetAutomationIdCore() const;
+        hstring GetClassNameCore() const;
+        hstring GetNameCore() const;
+        hstring GetHelpTextCore() const;
+        int32_t GetPositionInSetCore() const;
+        int32_t GetSizeOfSetCore() const;
+        int32_t GetLevelCore() const;
+        bool HasKeyboardFocusCore() const;
+        bool IsContentElementCore() const;
+        bool IsControlElementCore() const;
+        bool IsDataValidForFormCore() const;
+        bool IsDialogCore() const;
+        bool IsEnabledCore() const;
+        bool IsKeyboardFocusableCore() const;
+        bool IsOffscreenCore() const;
+        bool IsPasswordCore() const;
+        bool IsRequiredForFormCore() const;
+        void SetFocusCore() const;
+        void ShowContextMenuCore() const;
+#pragma endregion
+
+#pragma region Patterns
+        void Invoke() const;
+        void Toggle() const;
+        Windows::UI::Xaml::Automation::ToggleState ToggleState() const;
+        void Select() const;
+        void AddToSelection() const;
+        void RemoveFromSelection() const;
+        bool IsSelected() const;
+        Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple SelectionContainer() const;
+        com_array<Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple> GetSelection() const;
+        bool CanSelectMultiple() const;
+        bool IsSelectionRequired() const;
+        void Expand() const;
+        void Collapse() const;
+        Windows::UI::Xaml::Automation::ExpandCollapseState ExpandCollapseState() const;
+        void ScrollIntoView() const;
+        bool IsReadOnly() const;
+        hstring Value() const;
+        void SetValue(const hstring& value) const;
+#pragma endregion
+
+        // Null once the node has left the tree, though something may still hold on to the peer.
+        std::shared_ptr<const Node> Current() const;
+        bool Accepts(std::string_view action) const;
+        void Act(std::string_view action) const;
+        void SetNumber(double value) const;
+
+        // Whether the node has text that a screen reader can move through.
+        static bool HasText(const Node& node) noexcept;
+        ::Microsoft::Console::Osc508::FieldText Text() const;
+        std::optional<::Microsoft::Console::Osc508::TextRange> SelectedText() const;
+        void SelectText(::Microsoft::Console::Osc508::TextRange range) const;
+
+    private:
+        winrt::weak_ref<TermControlAutomationPeer> _terminal;
+        uint32_t _id;
+        std::string _role;
+        Windows::UI::Xaml::Automation::Peers::AutomationControlType _type;
+    };
+}

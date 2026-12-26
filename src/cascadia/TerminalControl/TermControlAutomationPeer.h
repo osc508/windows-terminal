@@ -25,6 +25,7 @@ Author(s):
 #pragma once
 
 #include "ControlInteractivity.h"
+#include "../../terminal/osc508/TextUnits.hpp"
 #include "../types/TermControlUiaProvider.hpp"
 #include "../types/IUiaEventDispatcher.h"
 #include "../types/IControlAccessibilityInfo.h"
@@ -32,6 +33,7 @@ Author(s):
 namespace winrt::Microsoft::Terminal::Control::implementation
 {
     struct TermControl;
+    struct SemanticNodeAutomationPeer;
 
     struct TermControlAutomationPeer :
         public winrt::Windows::UI::Xaml::Automation::Peers::FrameworkElementAutomationPeerT<TermControlAutomationPeer,
@@ -42,10 +44,29 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     public:
         TermControlAutomationPeer(winrt::com_ptr<Microsoft::Terminal::Control::implementation::TermControl> owner);
 
+        ~TermControlAutomationPeer();
+
         void RecordKeyEvent(const WORD vkey);
         void Close();
 
+#pragma region OSC 508
+        // The tree a program sent, as it was at the last refresh. Only used on the UI thread.
+        void RefreshSemanticTree();
+        // Keeps the screen's text quiet until the tree that replaces it is here, or stops that. Called on any thread.
+        void HoldScreenText(bool hold) noexcept;
+        const ::Microsoft::Terminal::Core::Terminal::SemanticTree& SemanticTree() const noexcept { return _semanticTree; }
+        winrt::com_ptr<SemanticNodeAutomationPeer> SemanticNode(uint32_t id) const;
+        winrt::com_ptr<SemanticNodeAutomationPeer> SemanticParent(uint32_t id) const;
+        uint32_t SemanticFocus() const noexcept { return _semanticFocus; }
+        // The core, or null once the terminal has closed.
+        winrt::com_ptr<ControlCore> Core() const;
+        Windows::Foundation::Rect SemanticBounds(uint32_t id) const;
+#pragma endregion
+
 #pragma region FrameworkElementAutomationPeer
+        Windows::Foundation::Collections::IVector<Windows::UI::Xaml::Automation::Peers::AutomationPeer> GetChildrenCore() const;
+        Windows::Foundation::IInspectable GetFocusedElementCore() const;
+        bool HasKeyboardFocusCore() const;
         hstring GetClassNameCore() const;
         Windows::UI::Xaml::Automation::Peers::AutomationControlType GetAutomationControlTypeCore() const;
         hstring GetLocalizedControlTypeCore() const;
@@ -90,5 +111,42 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
         til::rect _controlPadding{};
         til::shared_mutex<std::deque<wchar_t>> _keyEvents;
+
+        // Something that's said again when it changes, but not too often.
+        struct Spoken
+        {
+            std::string text;
+            ::Microsoft::Console::Osc508::Pace pace;
+        };
+
+        void _updateSemanticFocus(uint32_t id);
+        bool _screenTextIsQuiet() const noexcept;
+        bool _maySay(::Microsoft::Console::Osc508::Pace& pace);
+        void _announceNews();
+
+        ::Microsoft::Terminal::Core::Terminal::SemanticTree _semanticTree;
+        std::unordered_map<uint32_t, winrt::com_ptr<SemanticNodeAutomationPeer>> _semanticNodes; // the ones that are shown
+        std::unordered_map<uint32_t, uint32_t> _semanticParents;
+        std::unordered_map<uint32_t, Spoken> _semanticLive;
+        std::optional<uint32_t> _semanticActive; // the current item of a text field
+        Spoken _semanticActiveSaid;
+        uint32_t _semanticFocus = 0; // 0 while the terminal itself has the focus, or nothing in it does
+        winrt::com_ptr<SemanticNodeAutomationPeer> _semanticFocusPeer; // a node gets a new one with a new role
+        Spoken _semanticFocusName;
+        winrt::com_ptr<SemanticNodeAutomationPeer> _semanticSpeaker; // for announcements without a tree
+        std::vector<std::string> _semanticNews; // what's waiting to be announced
+        std::string _semanticNewsItem; // and the current item of a text field, which comes before it
+        bool _semanticNewsAssertive = false;
+        ::Microsoft::Console::Osc508::Pace _semanticNewsPace;
+        uint64_t _semanticFocusAt = 0; // when the focus last moved
+        uint64_t _semanticKeyAt = 0; // when the user last pressed a key
+        uint64_t _semanticQuietUntil = 0; // until when only alerts are announced
+        bool _semanticKeyMoves = false; // whether that key moves through a list
+        uint64_t _semanticSayIn = 0; // milliseconds until something that had to wait can be said, or 0
+        // While a program's tree replaces the screen, the terminal's own text isn't exposed. Read on any thread.
+        std::atomic<bool> _semanticTreeReplaces{ false };
+        std::atomic<uint64_t> _screenTextHeldUntil{ 0 };
+        SafeDispatcherTimer _semanticTimer;
+        SafeDispatcherTimer _semanticSayTimer;
     };
 }

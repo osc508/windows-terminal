@@ -11,6 +11,7 @@
 #include "../../terminal/adapter/ITerminalApi.hpp"
 #include "../../terminal/parser/StateMachine.hpp"
 #include "../../terminal/input/terminalInput.hpp"
+#include "../../terminal/osc508/Osc508.hpp"
 #include "../../types/inc/Viewport.hpp"
 #include "../../types/inc/GlyphWidth.hpp"
 #include "../../cascadia/terminalcore/ITerminalInput.hpp"
@@ -178,6 +179,37 @@ public:
 
     void ShowNotification(const std::wstring_view title, const std::wstring_view body) override;
 
+    void SetSemanticTreeMode(const int mode, const bool enable) override;
+    int GetSemanticTreeMode(const int mode) const noexcept override;
+    void SemanticTreeSequence(const std::wstring_view string) override;
+    void EndSemanticTree() override;
+
+#pragma endregion
+
+#pragma region OSC 508
+    // What the UI needs to show a program's tree. The tree itself never changes, so it can be read
+    // without the lock.
+    struct SemanticTree
+    {
+        std::shared_ptr<const ::Microsoft::Console::Osc508::Tree> tree;
+        std::vector<::Microsoft::Console::Osc508::Announcement> announcements;
+        // The visible row that bounds are relative to. Outside the screen if it has been scrolled away.
+        til::CoordType top = 0;
+        bool enabled = false;
+        bool numericActions = false;
+        bool textActions = false;
+    };
+    SemanticTree TakeSemanticTree();
+    // It's called with whether a tree replaces the screen, or is about to because a program has started.
+    // Without a value, that's the same as before.
+    void SetSemanticTreeChangedCallback(std::function<void(std::optional<bool>)> pfn) noexcept;
+    // These return what to send to the program. The caller sends it after letting go of the lock.
+    std::wstring WantSemanticTree();
+    std::wstring PollSemanticTree();
+    std::wstring SemanticTreeAction(uint32_t id, std::string_view name, uint16_t custom = 0) const;
+    std::wstring SemanticTreeSetValue(uint32_t id, std::string_view value) const;
+    std::wstring SemanticTreeSetValue(uint32_t id, double value) const;
+    std::wstring SemanticTreeSetSelection(uint32_t id, uint32_t anchor, uint32_t focus) const;
 #pragma endregion
 
     void ClearMark();
@@ -357,6 +389,13 @@ private:
     std::function<void(std::wstring_view, std::wstring_view)> _pfnShowNotification;
     std::function<void()> _pfnClearQuickFix;
     std::function<void(int32_t, int32_t)> _pfnWindowSizeChanged;
+    std::function<void(std::optional<bool>)> _pfnSemanticTreeChanged;
+
+    ::Microsoft::Console::Osc508::Session _semanticTree;
+    std::shared_ptr<const ::Microsoft::Console::Osc508::Tree> _semanticTreeSeen;
+    til::CoordType _semanticTreeTop = 0;
+    bool _semanticTreeWasEnabled = false;
+    void _semanticTreeAfter();
 
     RenderSettings _renderSettings;
     std::unique_ptr<::Microsoft::Console::VirtualTerminal::StateMachine> _stateMachine;

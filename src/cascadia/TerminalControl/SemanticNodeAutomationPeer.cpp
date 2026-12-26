@@ -1,0 +1,768 @@
+// Copyright (c) 2026 Henry Catalini Smith.
+// Licensed under the MIT license.
+
+#include "pch.h"
+#include "SemanticNodeAutomationPeer.h"
+
+#include "SemanticTextRange.h"
+#include "TermControl.h"
+#include "../../types/inc/CodepointWidthDetector.hpp"
+
+#include <UIAutomationCoreApi.h> // UIA_E_NOTSUPPORTED
+
+using namespace winrt::Windows::Foundation;
+using namespace winrt::Windows::UI::Xaml::Automation;
+using namespace winrt::Windows::UI::Xaml::Automation::Peers;
+using namespace ::Microsoft::Console::Osc508;
+using namespace std::literals;
+
+// The Win32 headers have an interface with the same name.
+using XamlProvider = winrt::Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple;
+
+namespace winrt::Microsoft::Terminal::Control::implementation
+{
+    // IValueProvider and IRangeValueProvider both have a Value, of different types, so one object can't
+    // be both.
+    struct SemanticRangeProvider : winrt::implements<SemanticRangeProvider, winrt::Windows::UI::Xaml::Automation::Provider::IRangeValueProvider>
+    {
+        explicit SemanticRangeProvider(winrt::com_ptr<SemanticNodeAutomationPeer> peer) :
+            _peer{ std::move(peer) } {}
+
+        bool IsReadOnly() const { return !_peer->Accepts("set_value"sv) && !_peer->Accepts("increment"sv); }
+        double Value() const { return _get(&Node::num, 0); }
+        double Minimum() const { return _get(&Node::min, 0); }
+        double Maximum() const { return _get(&Node::max, 100); }
+        double SmallChange() const { return _get(&Node::step, 1); }
+        double LargeChange() const { return SmallChange(); }
+        void SetValue(const double value) const { _peer->SetNumber(value); }
+
+    private:
+        double _get(std::optional<double> Node::*field, const double fallback) const
+        {
+            const auto node = _peer->Current();
+            return node ? ((*node).*field).value_or(fallback) : fallback;
+        }
+
+        winrt::com_ptr<SemanticNodeAutomationPeer> _peer;
+    };
+
+    static AutomationControlType controlType(const std::string& role)
+    {
+        // These follow the ARIA mappings that browsers use, https://www.w3.org/TR/core-aam/
+        static const std::unordered_map<std::string_view, AutomationControlType> types{
+            { "alertdialog", AutomationControlType::Pane },
+            { "button", AutomationControlType::Button },
+            { "cell", AutomationControlType::DataItem },
+            { "checkbox", AutomationControlType::CheckBox },
+            { "code", AutomationControlType::Text },
+            { "columnheader", AutomationControlType::DataItem },
+            { "combobox", AutomationControlType::ComboBox },
+            { "dialog", AutomationControlType::Pane },
+            { "document", AutomationControlType::Document },
+            { "grid", AutomationControlType::DataGrid },
+            { "gridcell", AutomationControlType::DataItem },
+            { "heading", AutomationControlType::Text },
+            { "image", AutomationControlType::Image },
+            { "link", AutomationControlType::Hyperlink },
+            { "list", AutomationControlType::List },
+            { "listbox", AutomationControlType::List },
+            { "listitem", AutomationControlType::ListItem },
+            { "menu", AutomationControlType::Menu },
+            { "menubar", AutomationControlType::MenuBar },
+            { "menuitem", AutomationControlType::MenuItem },
+            { "menuitemcheckbox", AutomationControlType::MenuItem },
+            { "menuitemradio", AutomationControlType::MenuItem },
+            { "meter", AutomationControlType::ProgressBar },
+            { "option", AutomationControlType::ListItem },
+            { "paragraph", AutomationControlType::Text },
+            { "progressbar", AutomationControlType::ProgressBar },
+            { "radio", AutomationControlType::RadioButton },
+            { "row", AutomationControlType::DataItem },
+            { "rowheader", AutomationControlType::DataItem },
+            { "scrollbar", AutomationControlType::ScrollBar },
+            { "searchbox", AutomationControlType::Edit },
+            { "separator", AutomationControlType::Separator },
+            { "slider", AutomationControlType::Slider },
+            { "spinbutton", AutomationControlType::Spinner },
+            { "status", AutomationControlType::StatusBar },
+            { "switch", AutomationControlType::Button },
+            { "tab", AutomationControlType::TabItem },
+            { "table", AutomationControlType::Table },
+            { "tablist", AutomationControlType::Tab },
+            { "tabpanel", AutomationControlType::Pane },
+            { "terminal", AutomationControlType::Document },
+            { "text", AutomationControlType::Text },
+            { "textbox", AutomationControlType::Edit },
+            { "toolbar", AutomationControlType::ToolBar },
+            { "tooltip", AutomationControlType::ToolTip },
+            { "tree", AutomationControlType::Tree },
+            { "treeitem", AutomationControlType::TreeItem },
+        };
+        const auto it = types.find(role);
+        return it == types.end() ? AutomationControlType::Group : it->second;
+    }
+
+    static AutomationControlType controlType(const Node& node)
+    {
+        // A combo box that takes typing is an edit control, as the one inside a native combo box is. NVDA
+        // doesn't echo what's typed in anything else.
+        return node.role == "combobox" && node.is_text_field() ? AutomationControlType::Edit : controlType(node.role);
+    }
+
+    static bool isAnyOf(const std::string_view role, const std::initializer_list<std::string_view> roles)
+    {
+        return std::ranges::find(roles, role) != roles.end();
+    }
+
+    static bool isToggle(const Node& node)
+    {
+        return node.checked || node.pressed;
+    }
+
+    static Windows::UI::Xaml::Automation::ToggleState toggleState(const Node& node)
+    {
+        using State = Windows::UI::Xaml::Automation::ToggleState;
+        if (node.checked)
+        {
+            return *node.checked == Checked::eMIXED ? State::Indeterminate :
+                   *node.checked == Checked::eTRUE  ? State::On :
+                                                      State::Off;
+        }
+        return node.pressed.value_or(false) ? State::On : State::Off;
+    }
+
+    static Windows::UI::Xaml::Automation::ExpandCollapseState expandState(const Node& node)
+    {
+        using State = Windows::UI::Xaml::Automation::ExpandCollapseState;
+        return !node.expanded ? State::LeafNode : *node.expanded ? State::Expanded :
+                                                                    State::Collapsed;
+    }
+
+    static int32_t clamped(const std::optional<uint32_t> value)
+    {
+        // UI Automation counts from 1 too, and -1 is XAML's "not set".
+        return value ? static_cast<int32_t>(std::min<uint32_t>(*value, INT32_MAX)) : -1;
+    }
+
+    SemanticNodeAutomationPeer::SemanticNodeAutomationPeer(winrt::weak_ref<TermControlAutomationPeer> terminal, const Node& node) :
+        _terminal{ std::move(terminal) },
+        _id{ node.id },
+        _role{ node.role },
+        _type{ controlType(node) }
+    {
+    }
+
+    bool SemanticNodeAutomationPeer::Fits(const Node& node) const
+    {
+        return _role == node.role && _type == controlType(node);
+    }
+
+    XamlProvider SemanticNodeAutomationPeer::Provider() const
+    {
+        return ProviderFromPeer(*this);
+    }
+
+    std::shared_ptr<const Node> SemanticNodeAutomationPeer::Current() const
+    {
+        if (const auto terminal = _terminal.get())
+        {
+            if (const auto& tree = terminal->SemanticTree().tree)
+            {
+                if (const auto it = tree->nodes.find(_id); it != tree->nodes.end())
+                {
+                    return it->second;
+                }
+            }
+        }
+        return nullptr;
+    }
+
+    // Whether the program can be asked to do this. The core checks again when it is.
+    bool SemanticNodeAutomationPeer::Accepts(const std::string_view action) const
+    {
+        const auto terminal = _terminal.get();
+        const auto node = Current();
+        if (!terminal || !node || node->disabled)
+        {
+            return false;
+        }
+        const auto& state = terminal->SemanticTree();
+        return (action == "set_value"sv ? state.textActions : state.numericActions) &&
+               std::ranges::find(node->actions, action) != node->actions.end();
+    }
+
+    void SemanticNodeAutomationPeer::Act(const std::string_view action) const
+    {
+        const auto terminal = _terminal.get();
+        const auto core = terminal ? terminal->Core() : nullptr;
+        if (!core || !core->SemanticTreeAction(_id, action))
+        {
+            throw winrt::hresult_error(UIA_E_NOTSUPPORTED);
+        }
+    }
+
+    void SemanticNodeAutomationPeer::SetNumber(const double value) const
+    {
+        const auto terminal = _terminal.get();
+        const auto core = terminal ? terminal->Core() : nullptr;
+        if (core && core->SemanticTreeSetValue(_id, value))
+        {
+            return;
+        }
+        // Most programs can only take a step.
+        const auto node = Current();
+        const auto now = node ? node->num.value_or(0) : 0;
+        if (value != now)
+        {
+            Act(value > now ? "increment"sv : "decrement"sv);
+        }
+    }
+
+    // The name, from the label, the nodes that label this one, or for things that are only text, the text.
+    std::optional<std::string> SemanticNodeAutomationPeer::NameOf(const Tree& tree, const Node& node)
+    {
+        if (node.label)
+        {
+            return node.label;
+        }
+        std::string names;
+        for (const auto id : node.labelled_by)
+        {
+            if (const auto other = tree.get(id))
+            {
+                if (const auto& name = other->label ? other->label : other->value; name && !name->empty())
+                {
+                    names += (names.empty() ? "" : " ") + *name;
+                }
+            }
+        }
+        if (!names.empty())
+        {
+            return names;
+        }
+        if (node.liveness() != Live::eOFF || isAnyOf(node.role, { "text"sv, "option"sv, "listitem"sv, "paragraph"sv, "heading"sv, "cell"sv, "gridcell"sv }))
+        {
+            return node.value;
+        }
+        return std::nullopt;
+    }
+
+    void SemanticNodeAutomationPeer::RaiseNameChange(const std::string& before, const std::string& now)
+    {
+        RaisePropertyChangedEvent(AutomationElementIdentifiers::NameProperty(), box_value(to_hstring(before)), box_value(to_hstring(now)));
+    }
+
+    void SemanticNodeAutomationPeer::RaiseChanges(const Tree& before, const Tree& now)
+    {
+        const auto was = before.get(_id);
+        const auto is = now.get(_id);
+        if (!was || !is || was == is)
+        {
+            return;
+        }
+        const auto changed = [&](const AutomationProperty& property, const auto& a, const auto& b) {
+            if (a != b)
+            {
+                RaisePropertyChangedEvent(property, box_value(a), box_value(b));
+            }
+        };
+        changed(AutomationElementIdentifiers::IsEnabledProperty(), !was->disabled, !is->disabled);
+        changed(AutomationElementIdentifiers::HelpTextProperty(), to_hstring(was->description.value_or("")), to_hstring(is->description.value_or("")));
+        if (was->value && is->value)
+        {
+            changed(ValuePatternIdentifiers::ValueProperty(), to_hstring(*was->value), to_hstring(*is->value));
+        }
+        if (HasText(*was) && HasText(*is))
+        {
+            const auto edited = was->value != is->value;
+            if (edited)
+            {
+                RaiseAutomationEvent(AutomationEvents::TextPatternOnTextChanged);
+            }
+            if (edited || was->sel->anchor != is->sel->anchor || was->sel->focus != is->sel->focus)
+            {
+                RaiseAutomationEvent(AutomationEvents::TextPatternOnTextSelectionChanged);
+            }
+        }
+        if (was->num && is->num)
+        {
+            changed(RangeValuePatternIdentifiers::ValueProperty(), *was->num, *is->num);
+        }
+        if (isToggle(*was) && isToggle(*is))
+        {
+            changed(TogglePatternIdentifiers::ToggleStateProperty(), toggleState(*was), toggleState(*is));
+        }
+        if (was->expanded && is->expanded)
+        {
+            changed(ExpandCollapsePatternIdentifiers::ExpandCollapseStateProperty(), expandState(*was), expandState(*is));
+        }
+        if (was->selected.value_or(false) != is->selected.value_or(false))
+        {
+            changed(SelectionItemPatternIdentifiers::IsSelectedProperty(), was->selected.value_or(false), is->selected.value_or(false));
+            if (is->selected.value_or(false))
+            {
+                RaiseAutomationEvent(AutomationEvents::SelectionItemPatternOnElementSelected);
+            }
+        }
+    }
+
+#pragma region AutomationPeer
+    Collections::IVector<AutomationPeer> SemanticNodeAutomationPeer::GetChildrenCore() const
+    {
+        auto children = winrt::single_threaded_vector<AutomationPeer>();
+        const auto terminal = _terminal.get();
+        const auto node = Current();
+        if (terminal && node)
+        {
+            for (const auto id : node->children)
+            {
+                if (const auto child = terminal->SemanticNode(id))
+                {
+                    children.Append(*child);
+                }
+            }
+        }
+        return children;
+    }
+
+    AutomationControlType SemanticNodeAutomationPeer::GetAutomationControlTypeCore() const
+    {
+        return _type;
+    }
+
+    IInspectable SemanticNodeAutomationPeer::GetPatternCore(const PatternInterface pattern) const
+    {
+        const auto node = Current();
+        if (!node)
+        {
+            return nullptr;
+        }
+        auto offered = false;
+        switch (pattern)
+        {
+        case PatternInterface::Invoke:
+            offered = Accepts("click"sv) && !isToggle(*node);
+            break;
+        case PatternInterface::Toggle:
+            offered = isToggle(*node);
+            break;
+        case PatternInterface::SelectionItem:
+            // Without this field nobody knows, and a screen reader would say "not selected".
+            offered = node->selected.has_value();
+            break;
+        case PatternInterface::Selection:
+            offered = isAnyOf(_role, { "listbox"sv, "tablist"sv, "tree"sv, "grid"sv });
+            break;
+        case PatternInterface::ExpandCollapse:
+            offered = node->expanded.has_value();
+            break;
+        case PatternInterface::ScrollItem:
+            offered = Accepts("scroll_into_view"sv);
+            break;
+        case PatternInterface::Value:
+            // A value that's already the name would be said twice.
+            offered = node->is_text_field() || (!HasText(*node) && node->value && (node->label || !node->labelled_by.empty()));
+            break;
+        case PatternInterface::Text:
+        {
+            if (!HasText(*node))
+            {
+                return nullptr;
+            }
+            winrt::com_ptr<SemanticNodeAutomationPeer> self;
+            self.copy_from(const_cast<SemanticNodeAutomationPeer*>(this));
+            return winrt::make<SemanticTextProvider>(std::move(self));
+        }
+        case PatternInterface::RangeValue:
+        {
+            if (!node->num)
+            {
+                return nullptr;
+            }
+            winrt::com_ptr<SemanticNodeAutomationPeer> self;
+            self.copy_from(const_cast<SemanticNodeAutomationPeer*>(this));
+            return winrt::make<SemanticRangeProvider>(std::move(self));
+        }
+        default:
+            break;
+        }
+        return offered ? IInspectable{ *this } : nullptr;
+    }
+
+    AutomationHeadingLevel SemanticNodeAutomationPeer::GetHeadingLevelCore() const
+    {
+        const auto node = Current();
+        if (!node || _role != "heading")
+        {
+            return AutomationHeadingLevel::None;
+        }
+        // Level1 to Level9 are 1 to 9.
+        return static_cast<AutomationHeadingLevel>(std::clamp(clamped(node->level), 1, 9));
+    }
+
+    AutomationLiveSetting SemanticNodeAutomationPeer::GetLiveSettingCore() const
+    {
+        const auto node = Current();
+        const auto live = node ? node->liveness() : Live::eOFF;
+        return live == Live::eASSERTIVE ? AutomationLiveSetting::Assertive :
+               live == Live::ePOLITE    ? AutomationLiveSetting::Polite :
+                                          AutomationLiveSetting::Off;
+    }
+
+    Rect SemanticNodeAutomationPeer::GetBoundingRectangleCore() const
+    {
+        const auto terminal = _terminal.get();
+        return terminal ? terminal->SemanticBounds(_id) : Rect{};
+    }
+
+    Point SemanticNodeAutomationPeer::GetClickablePointCore() const
+    {
+        const auto rect = GetBoundingRectangleCore();
+        return { rect.X + rect.Width / 2, rect.Y + rect.Height / 2 };
+    }
+
+    IInspectable SemanticNodeAutomationPeer::GetFocusedElementCore() const
+    {
+        if (const auto terminal = _terminal.get())
+        {
+            if (const auto focused = terminal->SemanticNode(terminal->SemanticFocus()))
+            {
+                return *focused;
+            }
+        }
+        return *this;
+    }
+
+    // Lets tests and other tools find the program's nodes.
+    hstring SemanticNodeAutomationPeer::GetAutomationIdCore() const
+    {
+        return hstring{ fmt::format(FMT_COMPILE(L"osc508-{}"), _id) };
+    }
+
+    hstring SemanticNodeAutomationPeer::GetClassNameCore() const
+    {
+        return L"SemanticNode";
+    }
+
+    hstring SemanticNodeAutomationPeer::GetNameCore() const
+    {
+        const auto terminal = _terminal.get();
+        const auto node = Current();
+        if (!terminal || !node)
+        {
+            return {};
+        }
+        const auto& tree = *terminal->SemanticTree().tree;
+        auto name = NameOf(tree, *node);
+        if (!name && _id == tree.root)
+        {
+            name = tree.name;
+        }
+        return to_hstring(name.value_or(""));
+    }
+
+    hstring SemanticNodeAutomationPeer::GetHelpTextCore() const
+    {
+        const auto node = Current();
+        if (!node)
+        {
+            return {};
+        }
+        if (node->description)
+        {
+            return to_hstring(*node->description);
+        }
+        return node->value.value_or("").empty() ? to_hstring(node->placeholder.value_or("")) : hstring{};
+    }
+
+    int32_t SemanticNodeAutomationPeer::GetPositionInSetCore() const
+    {
+        const auto node = Current();
+        return node ? clamped(node->pos) : -1;
+    }
+
+    int32_t SemanticNodeAutomationPeer::GetSizeOfSetCore() const
+    {
+        const auto node = Current();
+        return node ? clamped(node->size) : -1;
+    }
+
+    int32_t SemanticNodeAutomationPeer::GetLevelCore() const
+    {
+        const auto node = Current();
+        return node ? clamped(node->level) : -1;
+    }
+
+    bool SemanticNodeAutomationPeer::HasKeyboardFocusCore() const
+    {
+        const auto terminal = _terminal.get();
+        return terminal && terminal->SemanticFocus() == _id;
+    }
+
+    bool SemanticNodeAutomationPeer::IsContentElementCore() const
+    {
+        return IsControlElementCore();
+    }
+
+    bool SemanticNodeAutomationPeer::IsControlElementCore() const
+    {
+        // A generic node only holds others together, unless it has something to say. So does a row.
+        return (_type != AutomationControlType::Group && _role != "row") || !GetNameCore().empty();
+    }
+
+    bool SemanticNodeAutomationPeer::IsDataValidForFormCore() const
+    {
+        const auto node = Current();
+        return !node || !node->invalid;
+    }
+
+    bool SemanticNodeAutomationPeer::IsDialogCore() const
+    {
+        return _role == "dialog" || _role == "alertdialog";
+    }
+
+    bool SemanticNodeAutomationPeer::IsEnabledCore() const
+    {
+        const auto node = Current();
+        return node && !node->disabled;
+    }
+
+    bool SemanticNodeAutomationPeer::IsKeyboardFocusableCore() const
+    {
+        const auto node = Current();
+        return node && !node->disabled &&
+               (HasKeyboardFocusCore() || !node->actions.empty() || node->is_text_field() || node->selected);
+    }
+
+    bool SemanticNodeAutomationPeer::IsOffscreenCore() const
+    {
+        const auto rect = GetBoundingRectangleCore();
+        return rect.Width <= 0 || rect.Height <= 0;
+    }
+
+    bool SemanticNodeAutomationPeer::IsPasswordCore() const
+    {
+        const auto node = Current();
+        return node && node->is_protected;
+    }
+
+    bool SemanticNodeAutomationPeer::IsRequiredForFormCore() const
+    {
+        const auto node = Current();
+        return node && node->required;
+    }
+
+    // UI Automation only calls this when a client asks for the focus. Reading something doesn't.
+    void SemanticNodeAutomationPeer::SetFocusCore() const
+    {
+        if (!HasKeyboardFocusCore())
+        {
+            Act("focus"sv);
+        }
+    }
+
+    void SemanticNodeAutomationPeer::ShowContextMenuCore() const
+    {
+        Act("show_context_menu"sv);
+    }
+#pragma endregion
+
+#pragma region Text
+    // Without a caret there's nothing to follow, and reading the value is all that's left.
+    bool SemanticNodeAutomationPeer::HasText(const Node& node) noexcept
+    {
+        return node.sel && (node.is_text_field() || (node.value && isAnyOf(node.role, { "document"sv, "code"sv, "log"sv })));
+    }
+
+    FieldText SemanticNodeAutomationPeer::Text() const
+    {
+        FieldText field;
+        if (const auto node = Current(); node && node->value)
+        {
+            field.text = std::wstring{ to_hstring(*node->value) };
+        }
+        for (GraphemeState state; !field.text.empty();)
+        {
+            const auto more = CodepointWidthDetector::Singleton().GraphemeNext(state, field.text);
+            if (state.len > 0)
+            {
+                field.characters.emplace_back(state.beg - field.text.data());
+            }
+            if (!more)
+            {
+                break;
+            }
+        }
+        return field;
+    }
+
+    std::optional<TextRange> SemanticNodeAutomationPeer::SelectedText() const
+    {
+        const auto node = Current();
+        if (!node || !node->sel)
+        {
+            return std::nullopt;
+        }
+        const auto text = to_hstring(node->value.value_or(""));
+        const auto [first, last] = std::minmax(node->sel->anchor, node->sel->focus);
+        return TextRange{ utf16_offset(text, first), utf16_offset(text, last) };
+    }
+
+    void SemanticNodeAutomationPeer::SelectText(TextRange range) const
+    {
+        const auto terminal = _terminal.get();
+        const auto core = terminal ? terminal->Core() : nullptr;
+        const auto field = Text();
+        range.clamp(field);
+        if (!core || !core->SemanticTreeSetSelection(_id, code_point_offset(field.text, range.start), code_point_offset(field.text, range.end)))
+        {
+            throw winrt::hresult_error(UIA_E_NOTSUPPORTED);
+        }
+    }
+#pragma endregion
+
+#pragma region Patterns
+    void SemanticNodeAutomationPeer::Invoke() const
+    {
+        Act("click"sv);
+    }
+
+    void SemanticNodeAutomationPeer::Toggle() const
+    {
+        Act("click"sv);
+    }
+
+    Windows::UI::Xaml::Automation::ToggleState SemanticNodeAutomationPeer::ToggleState() const
+    {
+        const auto node = Current();
+        return node ? toggleState(*node) : Windows::UI::Xaml::Automation::ToggleState::Off;
+    }
+
+    // In a list, moving the program's focus to an item is what selects it. A click would choose it.
+    void SemanticNodeAutomationPeer::Select() const
+    {
+        Act("focus"sv);
+    }
+
+    void SemanticNodeAutomationPeer::AddToSelection() const
+    {
+        if (!IsSelected())
+        {
+            throw winrt::hresult_error(UIA_E_NOTSUPPORTED);
+        }
+    }
+
+    void SemanticNodeAutomationPeer::RemoveFromSelection() const
+    {
+        if (IsSelected())
+        {
+            throw winrt::hresult_error(UIA_E_NOTSUPPORTED);
+        }
+    }
+
+    bool SemanticNodeAutomationPeer::IsSelected() const
+    {
+        const auto node = Current();
+        return node && node->selected.value_or(false);
+    }
+
+    XamlProvider SemanticNodeAutomationPeer::SelectionContainer() const
+    {
+        if (const auto terminal = _terminal.get())
+        {
+            for (auto parent = terminal->SemanticParent(_id); parent; parent = terminal->SemanticParent(parent->_id))
+            {
+                if (parent->GetPatternCore(PatternInterface::Selection))
+                {
+                    return parent->Provider();
+                }
+            }
+        }
+        return nullptr;
+    }
+
+    com_array<XamlProvider> SemanticNodeAutomationPeer::GetSelection() const
+    {
+        std::vector<XamlProvider> selected;
+        const auto terminal = _terminal.get();
+        const auto node = Current();
+        if (terminal && node)
+        {
+            const auto& tree = *terminal->SemanticTree().tree;
+            std::vector<uint32_t> todo{ node->children.rbegin(), node->children.rend() };
+            while (!todo.empty())
+            {
+                const auto id = todo.back();
+                todo.pop_back();
+                const auto child = terminal->SemanticNode(id);
+                if (!child)
+                {
+                    continue;
+                }
+                if (child->IsSelected())
+                {
+                    selected.emplace_back(child->Provider());
+                }
+                const auto& children = tree.get(id)->children;
+                todo.insert(todo.end(), children.rbegin(), children.rend());
+            }
+        }
+        return com_array<XamlProvider>{ selected };
+    }
+
+    bool SemanticNodeAutomationPeer::CanSelectMultiple() const
+    {
+        const auto node = Current();
+        return node && node->multiselectable;
+    }
+
+    bool SemanticNodeAutomationPeer::IsSelectionRequired() const
+    {
+        return false;
+    }
+
+    void SemanticNodeAutomationPeer::Expand() const
+    {
+        Act("expand"sv);
+    }
+
+    void SemanticNodeAutomationPeer::Collapse() const
+    {
+        Act("collapse"sv);
+    }
+
+    Windows::UI::Xaml::Automation::ExpandCollapseState SemanticNodeAutomationPeer::ExpandCollapseState() const
+    {
+        const auto node = Current();
+        return node ? expandState(*node) : Windows::UI::Xaml::Automation::ExpandCollapseState::LeafNode;
+    }
+
+    void SemanticNodeAutomationPeer::ScrollIntoView() const
+    {
+        Act("scroll_into_view"sv);
+    }
+
+    // Whether the user can type in it, even if a client can't set the value.
+    bool SemanticNodeAutomationPeer::IsReadOnly() const
+    {
+        const auto node = Current();
+        return !node || node->readonly || !node->is_text_field();
+    }
+
+    hstring SemanticNodeAutomationPeer::Value() const
+    {
+        const auto node = Current();
+        return node ? to_hstring(node->value.value_or("")) : hstring{};
+    }
+
+    void SemanticNodeAutomationPeer::SetValue(const hstring& value) const
+    {
+        const auto terminal = _terminal.get();
+        const auto core = terminal ? terminal->Core() : nullptr;
+        if (!core || !core->SemanticTreeSetValue(_id, to_string(value)))
+        {
+            throw winrt::hresult_error(UIA_E_NOTSUPPORTED);
+        }
+    }
+#pragma endregion
+}

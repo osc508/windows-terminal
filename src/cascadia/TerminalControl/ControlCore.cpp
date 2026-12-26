@@ -141,6 +141,10 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         auto pfnShowNotification = [this](auto&& PH1, auto&& PH2) { _terminalShowNotification(std::forward<decltype(PH1)>(PH1), std::forward<decltype(PH2)>(PH2)); };
         _terminal->SetShowNotificationCallback(pfnShowNotification);
 
+        _terminal->SetSemanticTreeChangedCallback([this](const std::optional<bool> replaces) {
+            SemanticTreeChanged.raise(*this, replaces ? winrt::box_value(*replaces) : nullptr);
+        });
+
         auto pfnClearQuickFix = [this] { ClearQuickFix(); };
         _terminal->SetClearQuickFixCallback(pfnClearQuickFix);
 
@@ -2385,6 +2389,89 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     {
         const auto lock = _terminal->LockForWriting();
         _renderer->RemoveRenderEngine(pEngine);
+    }
+
+    ::Microsoft::Terminal::Core::Terminal::SemanticTree ControlCore::TakeSemanticTree()
+    {
+        const auto lock = _terminal->LockForWriting();
+        return _terminal->TakeSemanticTree();
+    }
+
+    // Method Description:
+    // - Asks the program for its tree, now and whenever it starts, because something reads it.
+    void ControlCore::WantSemanticTree()
+    {
+        std::wstring message;
+        {
+            const auto lock = _terminal->LockForWriting();
+            message = _terminal->WantSemanticTree();
+        }
+        // Not _sendInput(): this isn't the user's input, so it's fine in read-only mode.
+        if (!message.empty())
+        {
+            _sendInputToConnection(message);
+        }
+    }
+
+    void ControlCore::PollSemanticTree()
+    {
+        std::wstring message;
+        {
+            const auto lock = _terminal->LockForWriting();
+            message = _terminal->PollSemanticTree();
+        }
+        if (!message.empty())
+        {
+            _sendInputToConnection(message);
+        }
+    }
+
+    // Method Description:
+    // - Asks the program to do something to a node of its tree.
+    // Return Value:
+    // - false if the program can't be asked
+    bool ControlCore::SemanticTreeAction(const uint32_t id, const std::string_view name, const uint16_t custom)
+    {
+        std::wstring message;
+        {
+            const auto lock = _terminal->LockForReading();
+            message = _terminal->SemanticTreeAction(id, name, custom);
+        }
+        _sendInput(message);
+        return !message.empty();
+    }
+
+    bool ControlCore::SemanticTreeSetValue(const uint32_t id, const std::string_view value)
+    {
+        std::wstring message;
+        {
+            const auto lock = _terminal->LockForReading();
+            message = _terminal->SemanticTreeSetValue(id, value);
+        }
+        _sendInput(message);
+        return !message.empty();
+    }
+
+    bool ControlCore::SemanticTreeSetSelection(const uint32_t id, const uint32_t anchor, const uint32_t focus)
+    {
+        std::wstring message;
+        {
+            const auto lock = _terminal->LockForReading();
+            message = _terminal->SemanticTreeSetSelection(id, anchor, focus);
+        }
+        _sendInput(message);
+        return !message.empty();
+    }
+
+    bool ControlCore::SemanticTreeSetValue(const uint32_t id, const double value)
+    {
+        std::wstring message;
+        {
+            const auto lock = _terminal->LockForReading();
+            message = _terminal->SemanticTreeSetValue(id, value);
+        }
+        _sendInput(message);
+        return !message.empty();
     }
 
     bool ControlCore::IsInReadOnlyMode() const

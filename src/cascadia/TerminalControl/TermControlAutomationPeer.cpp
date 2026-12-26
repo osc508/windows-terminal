@@ -5,6 +5,7 @@
 #include <UIAutomationCore.h>
 #include "TermControlAutomationPeer.h"
 #include "TermControl.h"
+#include "SemanticNodeAutomationPeer.h"
 
 #include "XamlUiaTextRange.h"
 #include "../types/UiaTracing.h"
@@ -70,10 +71,18 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         _termControl{ owner }
     {
         THROW_IF_FAILED(::Microsoft::WRL::MakeAndInitialize<::Microsoft::Terminal::TermControlUiaProvider>(&_uiaProvider, owner->_core->GetRenderData(), this));
+
+        // XAML makes a peer when something first reads the terminal, which is the sign that programs should
+        // send their trees. The tree may be here already, if this isn't the terminal's first peer.
+        _semanticTimer.Interval(std::chrono::seconds{ 1 });
+        owner->_core->WantSemanticTree();
+        owner->_coreSemanticTreeChanged(nullptr, nullptr);
     };
 
     void TermControlAutomationPeer::RecordKeyEvent(const WORD vkey)
     {
+        _semanticKeyAt = GetTickCount64();
+        _semanticKeyMoves = vkey == VK_UP || vkey == VK_DOWN || vkey == VK_PRIOR || vkey == VK_NEXT;
         if (const auto charCode{ MapVirtualKey(vkey, MAPVK_VK_TO_CHAR) })
         {
             if (const auto keyEventChar{ gsl::narrow_cast<wchar_t>(charCode) }; IsReadable({ &keyEventChar, 1 }))
@@ -88,6 +97,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         // GH#13978: If the TermControl has already been removed from the UI tree, XAML might run into weird bugs.
         // This will prevent the `dispatcher.RunAsync` calls below from raising UIA events on the main thread.
         _termControl = {};
+        _semanticTimer.Destroy();
+        _semanticSayTimer.Destroy();
     }
 
     // Method Description:
@@ -98,6 +109,10 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     // - <none>
     void TermControlAutomationPeer::SignalSelectionChanged()
     {
+        if (_screenTextIsQuiet())
+        {
+            return;
+        }
         UiaTracing::Signal::SelectionChanged();
         auto dispatcher{ Dispatcher() };
         if (!dispatcher)
@@ -124,6 +139,10 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     // - <none>
     void TermControlAutomationPeer::SignalTextChanged()
     {
+        if (_screenTextIsQuiet())
+        {
+            return;
+        }
         UiaTracing::Signal::TextChanged();
         auto dispatcher{ Dispatcher() };
         if (!dispatcher)
@@ -150,6 +169,10 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     // - <none>
     void TermControlAutomationPeer::SignalCursorChanged()
     {
+        if (_screenTextIsQuiet())
+        {
+            return;
+        }
         UiaTracing::Signal::CursorChanged();
         auto dispatcher{ Dispatcher() };
         if (!dispatcher)
@@ -175,6 +198,11 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
     void TermControlAutomationPeer::NotifyNewOutput(std::wstring_view newOutput)
     {
+        if (_screenTextIsQuiet())
+        {
+            _keyEvents.lock()->clear();
+            return;
+        }
         auto sanitized{ Sanitize(newOutput) };
         // Try to suppress any events (or event data)
         // that are just the keypresses that the user made
@@ -219,7 +247,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         // [2] AutomationNotificationProcessing::All --> ensures it can be interrupted by keyboard events
         // [3] Do not "RunAsync(...).get()". For whatever reason, this causes NVDA to just not receive "SignalTextChanged()"'s events.
         dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Normal, [weakThis{ get_weak() }, sanitizedCopy{ hstring{ sanitized } }]() {
-            if (auto strongThis{ weakThis.get() })
+            // A program's tree may have replaced the text in the meantime.
+            if (auto strongThis{ weakThis.get() }; strongThis && !strongThis->_screenTextIsQuiet())
             {
                 if (auto control{ strongThis->_termControl.get() })
                 {
@@ -257,6 +286,11 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         switch (patternInterface)
         {
         case PatternInterface::Text:
+            // The program's tree has the text, and having it here too would say everything twice.
+            if (_semanticTreeReplaces.load(std::memory_order_relaxed))
+            {
+                return nullptr;
+            }
             return *this;
             break;
         default:
@@ -427,4 +461,498 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
         return result;
     }
+
+#pragma region OSC 508
+    // Here, because SemanticNodeAutomationPeer is only declared in the header.
+    TermControlAutomationPeer::~TermControlAutomationPeer() = default;
+
+    winrt::com_ptr<ControlCore> TermControlAutomationPeer::Core() const
+    {
+        const auto control{ _termControl.get() };
+        return control ? control->_core : nullptr;
+    }
+
+    winrt::com_ptr<SemanticNodeAutomationPeer> TermControlAutomationPeer::SemanticNode(const uint32_t id) const
+    {
+        const auto it = _semanticNodes.find(id);
+        return it == _semanticNodes.end() ? nullptr : it->second;
+    }
+
+    winrt::com_ptr<SemanticNodeAutomationPeer> TermControlAutomationPeer::SemanticParent(const uint32_t id) const
+    {
+        const auto it = _semanticParents.find(id);
+        return it == _semanticParents.end() ? nullptr : SemanticNode(it->second);
+    }
+
+    Windows::Foundation::Collections::IVector<AutomationPeer> TermControlAutomationPeer::GetChildrenCore() const
+    {
+        auto children = winrt::single_threaded_vector<AutomationPeer>();
+        if (_semanticTree.tree)
+        {
+            if (const auto root = SemanticNode(_semanticTree.tree->root))
+            {
+                children.Append(*root);
+            }
+        }
+        else if (_semanticSpeaker)
+        {
+            children.Append(*_semanticSpeaker);
+        }
+        // The control's own children, such as the scroll bar
+        if (const auto own = FrameworkElementAutomationPeerT::GetChildrenCore())
+        {
+            for (const auto& child : own)
+            {
+                children.Append(child);
+            }
+        }
+        return children;
+    }
+
+    Windows::Foundation::IInspectable TermControlAutomationPeer::GetFocusedElementCore() const
+    {
+        if (const auto focused = SemanticNode(_semanticFocus))
+        {
+            return *focused;
+        }
+        return *this;
+    }
+
+    bool TermControlAutomationPeer::HasKeyboardFocusCore() const
+    {
+        return _semanticFocus == 0 && FrameworkElementAutomationPeerT::HasKeyboardFocusCore();
+    }
+
+    // Method Description:
+    // - Where a node is on the screen: its own bounds, or else what its children cover, or else all of
+    //   the terminal. Bounds are in cells, from the top left of the program's region.
+    Windows::Foundation::Rect TermControlAutomationPeer::SemanticBounds(const uint32_t id) const
+    {
+        const auto whole = GetBoundingRectangle();
+        const auto& tree = _semanticTree.tree;
+        const auto control{ _termControl.get() };
+        if (!tree || !control)
+        {
+            return whole;
+        }
+
+        // The same sums as TermControlUiaProvider::GetContentOrigin() and the text ranges do.
+        const auto padding = control->GetPadding();
+        const auto cell = control->_core->FontSize();
+        const auto left = whole.X + static_cast<float>(padding.Left);
+        const auto top = whole.Y + static_cast<float>(padding.Top) + static_cast<float>(_semanticTree.top) * cell.Height;
+
+        std::optional<Windows::Foundation::Rect> result;
+        std::vector<uint32_t> todo{ id };
+        while (!todo.empty())
+        {
+            const auto node = tree->get(todo.back());
+            todo.pop_back();
+            if (!node || !_semanticNodes.contains(node->id))
+            {
+                continue;
+            }
+            if (!node->bounds)
+            {
+                todo.insert(todo.end(), node->children.begin(), node->children.end());
+                continue;
+            }
+            const auto col = static_cast<float>((*node->bounds)[0]);
+            const auto row = static_cast<float>((*node->bounds)[1]);
+            const auto cols = static_cast<float>((*node->bounds)[2]);
+            const auto rows = static_cast<float>((*node->bounds)[3]);
+            const auto x0 = std::clamp(left + col * cell.Width, whole.X, whole.X + whole.Width);
+            const auto y0 = std::clamp(top + row * cell.Height, whole.Y, whole.Y + whole.Height);
+            const auto x1 = std::clamp(left + (col + cols) * cell.Width, whole.X, whole.X + whole.Width);
+            const auto y1 = std::clamp(top + (row + rows) * cell.Height, whole.Y, whole.Y + whole.Height);
+            const Windows::Foundation::Rect rect{ x0, y0, x1 - x0, y1 - y0 };
+            result = result ? winrt::Windows::UI::Xaml::RectHelper::Union(*result, rect) : rect;
+        }
+        return result.value_or(whole);
+    }
+
+    // What a node and everything shown below it says.
+    static void appendText(const ::Microsoft::Console::Osc508::Tree& tree, const auto& shown, const ::Microsoft::Console::Osc508::Node& node, std::string& out)
+    {
+        for (const auto part : { &node.label, &node.value })
+        {
+            if (*part && !(*part)->empty())
+            {
+                out += (out.empty() ? "" : ", ") + **part;
+            }
+        }
+        for (const auto id : node.children)
+        {
+            if (shown.contains(id))
+            {
+                appendText(tree, shown, *tree.get(id), out);
+            }
+        }
+    }
+
+    // Method Description:
+    // - Brings what UI Automation sees up to date with what the program last sent.
+    void TermControlAutomationPeer::RefreshSemanticTree()
+    try
+    {
+        using namespace ::Microsoft::Console::Osc508;
+
+        const auto control{ _termControl.get() };
+        if (!control)
+        {
+            return;
+        }
+
+        const auto before = std::exchange(_semanticTree, control->_core->TakeSemanticTree());
+        const auto& tree = _semanticTree.tree;
+
+        // This asks again for a tree that didn't come.
+        if (!_semanticTree.enabled)
+        {
+            _semanticTimer.Stop();
+        }
+        else if (!_semanticTimer.IsEnabled())
+        {
+            _semanticTimer.Tick([weakThis{ get_weak() }](auto&&, auto&&) {
+                if (const auto self{ weakThis.get() })
+                {
+                    if (const auto core{ self->Core() })
+                    {
+                        core->PollSemanticTree();
+                    }
+                }
+            });
+            _semanticTimer.Start();
+        }
+
+        // The nodes that are shown: reachable, and not hidden.
+        std::unordered_map<uint32_t, winrt::com_ptr<SemanticNodeAutomationPeer>> nodes;
+        std::unordered_map<uint32_t, uint32_t> parents;
+        if (tree)
+        {
+            for (const auto& [id, node] : tree->nodes)
+            {
+                for (const auto child : node->children)
+                {
+                    parents.emplace(child, id);
+                }
+            }
+            std::vector<uint32_t> todo{ tree->root };
+            while (!todo.empty())
+            {
+                const auto& node = *tree->get(todo.back());
+                todo.pop_back();
+                if (node.hidden)
+                {
+                    continue;
+                }
+                auto peer = SemanticNode(node.id);
+                if (!peer || !peer->Fits(node))
+                {
+                    peer = winrt::make_self<SemanticNodeAutomationPeer>(get_weak(), node);
+                }
+                nodes.emplace(node.id, std::move(peer));
+                todo.insert(todo.end(), node.children.begin(), node.children.end());
+            }
+        }
+
+        const auto structureChanged = [&]() {
+            if (nodes != _semanticNodes)
+            {
+                return true;
+            }
+            return std::ranges::any_of(nodes, [&](const auto& item) {
+                return tree->get(item.first)->children != before.tree->get(item.first)->children;
+            });
+        }();
+        const auto first = _semanticNodes.empty();
+        _semanticNodes = std::move(nodes);
+        _semanticParents = std::move(parents);
+        _semanticTreeReplaces.store(!_semanticNodes.empty() && !tree->supplement, std::memory_order_relaxed);
+
+        if (structureChanged)
+        {
+            // XAML learns what a peer's parent is when it's asked for the children. An event from a peer
+            // without one wouldn't lead anywhere.
+            GetChildren();
+            for (const auto& [id, peer] : _semanticNodes)
+            {
+                peer->GetChildren();
+            }
+            RaiseStructureChangedEvent(AutomationStructureChangeType::ChildrenInvalidated, *this);
+        }
+        const auto updated = tree && before.tree && tree != before.tree;
+        if (updated)
+        {
+            for (const auto& [id, peer] : _semanticNodes)
+            {
+                peer->RaiseChanges(*before.tree, *tree);
+            }
+        }
+
+        const auto say = [&](std::string text, const bool assertive) {
+            if (!text.empty())
+            {
+                // Of a flood, the last few are enough.
+                if (_semanticNews.size() == 4)
+                {
+                    _semanticNews.erase(_semanticNews.begin());
+                }
+                _semanticNews.push_back(std::move(text));
+                _semanticNewsAssertive = _semanticNewsAssertive || assertive;
+            }
+        };
+        _semanticSayIn = 0;
+
+        if (_semanticNodes.empty())
+        {
+            _semanticLive.clear();
+            _semanticActive.reset();
+            _updateSemanticFocus(0);
+        }
+        else
+        {
+            // The focus is the focused node, or the item that a list which keeps the focus says is
+            // current. If it's hidden, it's the nearest node around it that isn't (§7.10, §11.2).
+            auto focus = tree->focus;
+            const auto usable = _semanticNodes.contains(focus);
+            while (focus != tree->root && !_semanticNodes.contains(focus))
+            {
+                focus = _semanticParents.at(focus);
+            }
+            const auto& focused = *tree->get(focus);
+            const auto active = usable && focused.active && _semanticNodes.contains(*focused.active) ? focused.active : std::nullopt;
+            if (active && !focused.is_text_field())
+            {
+                focus = *active;
+            }
+            // Ticking an item often changes a count too. A screen reader says the count first, unless it
+            // comes a little later.
+            if (updated && focus == _semanticFocus)
+            {
+                if (const auto was = before.tree->get(focus); was && was->checked != tree->get(focus)->checked)
+                {
+                    _semanticQuietUntil = GetTickCount64() + 150;
+                }
+            }
+            _updateSemanticFocus(control->_focused ? focus : 0);
+
+            // Names come after the focus, so that a screen reader doesn't say the new name of something
+            // that the user has just left. It does say that of what has the focus, but not all of fifty.
+            const auto nameOf = [](const Tree& in, const Node& node) {
+                return SemanticNodeAutomationPeer::NameOf(in, node).value_or("");
+            };
+            for (const auto& [id, peer] : _semanticNodes)
+            {
+                const auto was = updated && id != _semanticFocus ? before.tree->get(id) : nullptr;
+                if (!was)
+                {
+                    continue;
+                }
+                const auto old = nameOf(*before.tree, *was);
+                if (const auto name = nameOf(*tree, *tree->get(id)); name != old)
+                {
+                    peer->RaiseNameChange(old, name);
+                }
+            }
+            if (const auto node = tree->get(_semanticFocus))
+            {
+                if (auto name = nameOf(*tree, *node); name != _semanticFocusName.text && _maySay(_semanticFocusName.pace))
+                {
+                    _semanticFocusPeer->RaiseNameChange(_semanticFocusName.text, name);
+                    _semanticFocusName.text = std::move(name);
+                }
+            }
+
+            // The focus stays in a text field while the user moves through a list they're filtering, so
+            // they wouldn't hear the current item without this.
+            if (active && focused.is_text_field())
+            {
+                std::string text;
+                appendText(*tree, _semanticNodes, *tree->get(*active), text);
+                if ((_semanticActive != active || _semanticActiveSaid.text != text) && _maySay(_semanticActiveSaid.pace))
+                {
+                    _semanticNewsItem = text;
+                    _semanticActive = active;
+                    _semanticActiveSaid.text = std::move(text);
+                }
+            }
+            else
+            {
+                _semanticActive.reset();
+            }
+
+            // Live regions. What's there when a program appears isn't news, unless it's an alert.
+            std::unordered_map<uint32_t, Spoken> live;
+            for (const auto& [id, peer] : _semanticNodes)
+            {
+                const auto& node = *tree->get(id);
+                const auto liveness = node.liveness();
+                if (liveness == Live::eOFF)
+                {
+                    continue;
+                }
+                const auto old = _semanticLive.find(id);
+                const auto isNew = old == _semanticLive.end();
+                auto& region = live[id];
+                if (!isNew)
+                {
+                    region = old->second;
+                }
+                std::string text;
+                appendText(*tree, _semanticNodes, node, text);
+                // A screen reader says by itself what changes about what has the focus, other than text it can edit.
+                const auto isHeard = id == _semanticFocus && !SemanticNodeAutomationPeer::HasText(node);
+                if (isHeard || (isNew && first && liveness != Live::eASSERTIVE))
+                {
+                    region.text = std::move(text);
+                }
+                else if (const auto time = GetTickCount64(); text != region.text && !text.empty() && liveness != Live::eASSERTIVE && time < _semanticQuietUntil)
+                {
+                    const auto wait = _semanticQuietUntil - time;
+                    _semanticSayIn = _semanticSayIn == 0 ? wait : std::min(_semanticSayIn, wait);
+                }
+                else if (text != region.text && (text.empty() || _maySay(region.pace)))
+                {
+                    say(text, liveness == Live::eASSERTIVE);
+                    region.text = std::move(text);
+                }
+            }
+            _semanticLive = std::move(live);
+        }
+
+        for (const auto& announcement : _semanticTree.announcements)
+        {
+            say(announcement.text, announcement.assertive);
+        }
+        _announceNews();
+
+        // What had to wait is said by another refresh, with whatever is there by then.
+        if (_semanticSayIn == 0)
+        {
+            _semanticSayTimer.Stop();
+        }
+        else
+        {
+            _semanticSayTimer.Interval(std::chrono::milliseconds{ _semanticSayIn });
+            _semanticSayTimer.Tick([weakThis{ get_weak() }](auto&&, auto&&) {
+                if (const auto self{ weakThis.get() })
+                {
+                    self->_semanticSayTimer.Stop();
+                    self->RefreshSemanticTree();
+                }
+            });
+            _semanticSayTimer.Start();
+        }
+    }
+    CATCH_LOG()
+
+    void TermControlAutomationPeer::_updateSemanticFocus(const uint32_t id)
+    {
+        // A node that got another role has another peer, which is news to a screen reader.
+        auto peer = SemanticNode(id);
+        const auto old = std::exchange(_semanticFocus, id);
+        if (old == id && peer == _semanticFocusPeer)
+        {
+            return;
+        }
+        _semanticFocusPeer = peer;
+        _semanticFocusAt = GetTickCount64();
+        if (peer)
+        {
+            const auto& tree = *_semanticTree.tree;
+            _semanticFocusName = { .text = SemanticNodeAutomationPeer::NameOf(tree, *tree.get(id)).value_or("") };
+            peer->RaiseAutomationEvent(AutomationEvents::AutomationFocusChanged);
+        }
+        else if (const auto control{ _termControl.get() }; control && control->_focused)
+        {
+            RaiseAutomationEvent(AutomationEvents::AutomationFocusChanged);
+        }
+    }
+
+    void TermControlAutomationPeer::HoldScreenText(const bool hold) noexcept
+    {
+        // If the tree doesn't come, the text is only late.
+        _screenTextHeldUntil.store(hold ? GetTickCount64() + 1000 : 0, std::memory_order_relaxed);
+    }
+
+    bool TermControlAutomationPeer::_screenTextIsQuiet() const noexcept
+    {
+        return _semanticTreeReplaces.load(std::memory_order_relaxed) || GetTickCount64() < _screenTextHeldUntil.load(std::memory_order_relaxed);
+    }
+
+    // Whether it's time to say something again. If it isn't, there will be another refresh when it is.
+    bool TermControlAutomationPeer::_maySay(::Microsoft::Console::Osc508::Pace& pace)
+    {
+        const auto now = GetTickCount64();
+        if (const auto wait = pace.wait(now, _semanticKeyAt))
+        {
+            _semanticSayIn = _semanticSayIn ? std::min(_semanticSayIn, wait) : wait;
+            return false;
+        }
+        pace.said_at = now;
+        return true;
+    }
+
+    // Only the terminal in use gets to speak. It speaks through the node with the focus, or something else
+    // that's part of it, because NVDA ignores notifications from a terminal other than for its text.
+    void TermControlAutomationPeer::_announceNews()
+    {
+        const auto control{ _termControl.get() };
+        if (!control || !control->_focused)
+        {
+            _semanticNewsItem.clear();
+            _semanticNews.clear();
+        }
+        if (_semanticNewsItem.empty() && _semanticNews.empty())
+        {
+            _semanticNewsAssertive = false;
+            return;
+        }
+
+        // Everything goes in one notification, and not right after another. Of several at the same moment, UI
+        // Automation only passes on the first to clients that have it coalesce events, as NVDA does.
+        // What comes along with a new focus is held back too, or the new focus would cut it off.
+        static constexpr uint64_t gapAfterFocus = 150;
+        const auto now = GetTickCount64();
+        const auto sinceFocus = now - _semanticFocusAt;
+        if (const auto wait = std::max(_semanticNewsPace.wait(now, now), sinceFocus < gapAfterFocus ? gapAfterFocus - sinceFocus : 0))
+        {
+            _semanticSayIn = _semanticSayIn ? std::min(_semanticSayIn, wait) : wait;
+            return;
+        }
+        _semanticNewsPace.said_at = now;
+
+        // NVDA reads a text field's line again after an arrow key, in case the caret moved to another. When the
+        // key was for the list, this cuts that short. After typing, it would cut off the echo of the key.
+        const auto interrupts = !_semanticNewsItem.empty() && _semanticKeyMoves;
+        auto text = std::exchange(_semanticNewsItem, {});
+        for (const auto& news : std::exchange(_semanticNews, {}))
+        {
+            text += (text.empty() ? "" : ", ") + news;
+        }
+        const auto assertive = std::exchange(_semanticNewsAssertive, false);
+
+        auto speaker = SemanticNode(_semanticFocus);
+        if (!speaker)
+        {
+            if (!_semanticSpeaker)
+            {
+                // It has to be in the control view. If it isn't, clients are told that the event comes from the
+                // nearest element that is, which is the terminal.
+                ::Microsoft::Console::Osc508::Node status;
+                status.role = "status";
+                _semanticSpeaker = winrt::make_self<SemanticNodeAutomationPeer>(get_weak(), status);
+            }
+            GetChildren(); // or XAML doesn't know that it's part of the terminal
+            speaker = _semanticSpeaker;
+        }
+        using Processing = AutomationNotificationProcessing;
+        AutomationPeer{ *speaker }.RaiseNotificationEvent(AutomationNotificationKind::Other,
+                                                       interrupts ? (assertive ? Processing::ImportantMostRecent : Processing::MostRecent) :
+                                                                    (assertive ? Processing::ImportantAll : Processing::All),
+                                                       to_hstring(text),
+                                                       L"SemanticTreeAnnouncement");
+    }
+#pragma endregion
 }

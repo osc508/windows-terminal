@@ -6,6 +6,10 @@
     <ClCompile Include="..\TerminalSelection.cpp" />
     <ClCompile Include="..\TerminalApi.cpp" />
     <ClCompile Include="..\Terminal.cpp" />
+    <ClCompile Include="..\TerminalSemanticTree.cpp" />
+    <ClCompile Include="$(OpenConsoleDir)src\terminal\osc508\Osc508.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="..\pch.cpp">
       <PrecompiledHeader>Create</PrecompiledHeader>
     </ClCompile>
@@ -15,6 +19,7 @@
     <ClInclude Include="..\ControlKeyStates.hpp" />
     <ClInclude Include="..\pch.h" />
     <ClInclude Include="..\Terminal.hpp" />
+    <ClInclude Include="$(OpenConsoleDir)src\terminal\osc508\Osc508.hpp" />
     <ClInclude Include="..\tracing.hpp" />
   </ItemGroup>
 

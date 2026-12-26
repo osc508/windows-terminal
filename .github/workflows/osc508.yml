@@ -1,0 +1,95 @@
+# Builds Windows Terminal with OSC 508 and checks what UI Automation sees. This is a proof of concept
+# and isn't meant for microsoft/terminal.
+name: OSC 508
+on:
+  push:
+    branches: [osc508]
+    # These don't change the build. Run "OSC 508 check" or "OSC 508 NVDA" with an earlier build instead.
+    paths-ignore: [tools/osc508/**, .github/workflows/osc508-*.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: osc508-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  XES_APPXMANIFESTVERSION: 0.0.1.0
+  XES_PACKAGEVERSIONNUMBER: 0.0.0.1-ci
+  WT_BRANDING: Dev
+  ARCH_BIN_DIR: bin/x64/Release
+
+jobs:
+  # A minute, so a mistake here doesn't wait for the build.
+  protocol:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: osc508/spec, path: _spec }
+      - name: Run the shared examples
+        run: |
+          New-Item -ItemType Directory _include/nlohmann | Out-Null
+          Invoke-WebRequest https://raw.githubusercontent.com/nlohmann/json/v3.12.0/single_include/nlohmann/json.hpp -OutFile _include/nlohmann/json.hpp
+          $vsWhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          Import-Module (& $vsWhere -products * -latest -prerelease -find **\*DevShell.dll)
+          Enter-VsDevShell (& $vsWhere -products * -latest -prerelease -property instanceId) -SkipAutomaticLocation -DevCmdArguments "-arch=x64 -host_arch=x64"
+          cl /nologo /std:c++20 /EHsc /utf-8 /W4 /WX /external:anglebrackets /external:W0 /I_include src/terminal/osc508/Osc508.cpp src/terminal/osc508/test/examples.cpp /Fe:examples.exe
+          if ($LASTEXITCODE) { exit 1 }
+          ./examples.exe _spec/tests/updates.json _spec/tests/messages.json
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /std:c++20 /EHsc /utf-8 /W4 /WX src/terminal/osc508/test/units.cpp /Fe:units.exe
+          if ($LASTEXITCODE) { exit 1 }
+          ./units.exe
+
+  build:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Discover Visual Studio
+        run: |
+          $vsWhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $devShell = & $vsWhere -products * -latest -prerelease -find **\*DevShell.dll
+          "VS_INSTANCE=$(& $vsWhere -path $devShell -property instanceId)" >> "$env:GITHUB_ENV"
+          "VS_DEVSHELL=$devShell" >> "$env:GITHUB_ENV"
+      - name: Restore NuGet and vcpkg
+        uses: ./.github/actions/terminal-restore-nuget-vcpkg
+        with:
+          arch: x64
+          config: Release
+          vs-instance: ${{ env.VS_INSTANCE }}
+          vs-devshell: ${{ env.VS_DEVSHELL }}
+      - name: Build
+        run: |
+          Import-Module $env:VS_DEVSHELL
+          Enter-VsDevShell $env:VS_INSTANCE -SkipAutomaticLocation -DevCmdArguments "-arch=x64 -host_arch=x64"
+          & msbuild OpenConsole.slnx /t:Terminal\CascadiaPackage /p:Platform=x64 /p:Configuration=Release `
+            /p:WindowsTerminalOfficialBuild=true /p:WindowsTerminalBranding=$env:WT_BRANDING `
+            /p:OpenConsoleBuildUnsignedPackage=true /clp:Verbosity=Minimal /m /bl:msbuild.binlog
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() }}
+        with:
+          name: build-log
+          path: msbuild.binlog
+      # This uploads an MSIX and a zip that runs without being installed.
+      - uses: ./.github/actions/terminal-package-msix-and-portable
+        with:
+          unpackaged-build-arguments: -PortableMode
+          arch: x64
+
+  check:
+    needs: build
+    uses: ./.github/workflows/osc508-check.yml
+    with:
+      run: ${{ github.run_id }}
