@@ -218,6 +218,29 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         }
     }
 
+    // What the nodes that another one refers to say, which may be hidden ones.
+    static std::string textOf(const Tree& tree, const std::vector<uint32_t>& ids)
+    {
+        std::string all;
+        for (const auto id : ids)
+        {
+            if (const auto node = tree.get(id))
+            {
+                if (const auto& text = node->label ? node->label : node->value; text && !text->empty())
+                {
+                    all += (all.empty() ? "" : " ") + *text;
+                }
+            }
+        }
+        return all;
+    }
+
+    // The program's own words come before those of the nodes that describe this one, as in browsers.
+    static std::string descriptionOf(const Tree& tree, const Node& node)
+    {
+        return node.description ? *node.description : textOf(tree, node.described_by);
+    }
+
     // The name, from the label, the nodes that label this one, or for things that are only text, the text.
     std::optional<std::string> SemanticNodeAutomationPeer::NameOf(const Tree& tree, const Node& node)
     {
@@ -225,18 +248,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             return node.label;
         }
-        std::string names;
-        for (const auto id : node.labelled_by)
-        {
-            if (const auto other = tree.get(id))
-            {
-                if (const auto& name = other->label ? other->label : other->value; name && !name->empty())
-                {
-                    names += (names.empty() ? "" : " ") + *name;
-                }
-            }
-        }
-        if (!names.empty())
+        if (auto names = textOf(tree, node.labelled_by); !names.empty())
         {
             return names;
         }
@@ -256,7 +268,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     {
         const auto was = before.get(_id);
         const auto is = now.get(_id);
-        if (!was || !is || was == is)
+        if (!was || !is)
         {
             return;
         }
@@ -266,8 +278,13 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                 RaisePropertyChangedEvent(property, box_value(a), box_value(b));
             }
         };
+        // The description can be another node's text, so it can change when this node doesn't.
+        changed(AutomationElementIdentifiers::HelpTextProperty(), to_hstring(descriptionOf(before, *was)), to_hstring(descriptionOf(now, *is)));
+        if (was == is)
+        {
+            return;
+        }
         changed(AutomationElementIdentifiers::IsEnabledProperty(), !was->disabled, !is->disabled);
-        changed(AutomationElementIdentifiers::HelpTextProperty(), to_hstring(was->description.value_or("")), to_hstring(is->description.value_or("")));
         if (was->value && is->value)
         {
             changed(ValuePatternIdentifiers::ValueProperty(), to_hstring(*was->value), to_hstring(*is->value));
@@ -463,14 +480,15 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
     hstring SemanticNodeAutomationPeer::GetHelpTextCore() const
     {
+        const auto terminal = _terminal.get();
         const auto node = Current();
-        if (!node)
+        if (!terminal || !node)
         {
             return {};
         }
-        if (node->description)
+        if (const auto text = descriptionOf(*terminal->SemanticTree().tree, *node); !text.empty() || node->description)
         {
-            return to_hstring(*node->description);
+            return to_hstring(text);
         }
         return node->value.value_or("").empty() ? to_hstring(node->placeholder.value_or("")) : hstring{};
     }

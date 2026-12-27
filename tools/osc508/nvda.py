@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Writes down what NVDA says in Windows Terminal while the demo program runs.
+"""Writes down what NVDA says in Windows Terminal while a program runs.
 
-    python nvda.py path/to/nvda.exe path/to/WindowsTerminal.exe path/to/poc/demo/list.py output-folder
+    python nvda.py path/to/nvda.exe path/to/WindowsTerminal.exe path/to/program.py output-folder
 
-It starts both, presses keys, and prints NVDA's speech after each one, from NVDA's own log. No sound is
+The program is demo/list.py in https://github.com/osc508/poc, or described.py here. This starts both,
+presses keys, and prints NVDA's speech after each one, from NVDA's own log. No sound is
 made. It needs a desktop, and takes the keyboard focus. Close any NVDA that's running first.
 """
 import ctypes
@@ -29,6 +30,19 @@ askedAllowUsageStats = True
 [speech]
 synth = silence
 """)
+
+
+STEPS = {
+    "list.py": [("Down", 0x28), ("Down", 0x28), ("Up", 0x26), ("Enter", 0x0D), ("t, which filters the list", ord("T")),
+                ("Backspace, which clears the filter", 0x08), ("q, which quits the demo", ord("Q"))],
+    "described.py": [("Enter, which opens the dialog", 0x0D), ("c, which changes its message", ord("C")),
+                     ("Tab", 0x09), ("Escape, which closes it", 0x1B), ("Tab, to the field with a hint", 0x09),
+                     ("c, which changes the hint", ord("C")), ("d, which describes them with a string", ord("D")),
+                     ("Tab, to the button", 0x09), ("Enter, which opens the dialog", 0x0D),
+                     ("c, which changes its message", ord("C")), ("Tab", 0x09), ("Escape, which closes it", 0x1B),
+                     ("Tab, to the field with a hint", 0x09), ("c, which changes the hint", ord("C")),
+                     ("q, which quits the demo", ord("Q"))],
+}
 
 
 def say(line):
@@ -103,13 +117,8 @@ try:
         user32.SetForegroundWindow(hwnd)
 
     step("The demo starts", start, 8)
-    step("Down", lambda: press(0x28))
-    step("Down", lambda: press(0x28))
-    step("Up", lambda: press(0x26))
-    step("Enter", lambda: press(0x0D))
-    step("t, which filters the list", lambda: press(ord("T")))
-    step("Backspace, which clears the filter", lambda: press(0x08))
-    step("q, which quits the demo", lambda: press(ord("Q")))
+    for what, vk in STEPS.get(pathlib.Path(demo).name, STEPS["list.py"]):
+        step(what, lambda: press(vk))
 finally:
     if app:
         app.kill()

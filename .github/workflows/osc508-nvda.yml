@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       run: { description: The id of the OSC 508 run to take the build from, required: true, type: string }
+      program: { description: The program to run, default: _poc/demo/list.py, type: string }
 
 permissions:
   contents: read
@@ -39,7 +40,9 @@ jobs:
           (Get-Item _nvda/nvda.exe).VersionInfo.ProductVersion
       - name: Listen
         timeout-minutes: 5
-        run: python tools/osc508/nvda.py _nvda/nvda.exe (Get-ChildItem _run -Recurse -Filter WindowsTerminal.exe).FullName _poc/demo/list.py _nvda-log
+        env:
+          PROGRAM: ${{ inputs.program }}
+        run: python tools/osc508/nvda.py _nvda/nvda.exe (Get-ChildItem _run -Recurse -Filter WindowsTerminal.exe).FullName $env:PROGRAM _nvda-log
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
