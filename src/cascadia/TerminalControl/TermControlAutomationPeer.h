@@ -52,8 +52,10 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 #pragma region OSC 508
         // The tree a program sent, as it was at the last refresh. Only used on the UI thread.
         void RefreshSemanticTree();
-        // Keeps the screen's text quiet until the tree that replaces it is here, or stops that. Called on any thread.
-        void HoldScreenText(bool hold) noexcept;
+        // Keeps the screen's text quiet for so many milliseconds, or until the tree that replaces it is here. Called on any thread.
+        void HoldScreenText(uint32_t milliseconds) noexcept;
+        // Reports the text that was kept quiet, once it's clear that no tree replaces it. Only used on the UI thread.
+        void CatchUpWithScreenText();
         const ::Microsoft::Terminal::Core::Terminal::SemanticTree& SemanticTree() const noexcept { return _semanticTree; }
         winrt::com_ptr<SemanticNodeAutomationPeer> SemanticNode(uint32_t id) const;
         winrt::com_ptr<SemanticNodeAutomationPeer> SemanticParent(uint32_t id) const;
@@ -121,6 +123,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
         void _updateSemanticFocus(uint32_t id);
         bool _screenTextIsQuiet() const noexcept;
+        bool _missScreenText() noexcept;
         bool _maySay(::Microsoft::Console::Osc508::Pace& pace);
         void _announceNews();
 
@@ -146,7 +149,10 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         // While a program's tree replaces the screen, the terminal's own text isn't exposed. Read on any thread.
         std::atomic<bool> _semanticTreeReplaces{ false };
         std::atomic<uint64_t> _screenTextHeldUntil{ 0 };
+        std::atomic<bool> _screenTextMissed{ false };
+        til::shared_mutex<std::wstring> _outputMissed;
         SafeDispatcherTimer _semanticTimer;
         SafeDispatcherTimer _semanticSayTimer;
+        SafeDispatcherTimer _screenTextTimer;
     };
 }

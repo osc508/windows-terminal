@@ -35,6 +35,9 @@ synth = silence
 STEPS = {
     "list.py": [("Down", 0x28), ("Down", 0x28), ("Up", 0x26), ("Enter", 0x0D), ("t, which filters the list", ord("T")),
                 ("Backspace, which clears the filter", 0x08), ("q, which quits the demo", ord("Q"))],
+    "starts.py": [("1, which asks, draws, and describes later", ord("1")), ("2, which draws and describes at once", ord("2")),
+                  ("3, which asks and never describes", ord("3")), ("4, which only draws", ord("4")),
+                  ("1 again", ord("1")), ("3 again", ord("3")), ("q, which quits the demo", ord("Q"))],
     "described.py": [("Enter, which opens the dialog", 0x0D), ("c, which changes its message", ord("C")),
                      ("Tab", 0x09), ("Escape, which closes it", 0x1B), ("Tab, to the field with a hint", 0x09),
                      ("c, which changes the hint", ord("C")), ("d, which describes them with a string", ord("D")),

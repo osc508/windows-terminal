@@ -141,8 +141,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         auto pfnShowNotification = [this](auto&& PH1, auto&& PH2) { _terminalShowNotification(std::forward<decltype(PH1)>(PH1), std::forward<decltype(PH2)>(PH2)); };
         _terminal->SetShowNotificationCallback(pfnShowNotification);
 
-        _terminal->SetSemanticTreeChangedCallback([this](const std::optional<bool> replaces) {
-            SemanticTreeChanged.raise(*this, replaces ? winrt::box_value(*replaces) : nullptr);
+        _terminal->SetSemanticTreeChangedCallback([this](const std::optional<uint32_t> hold) {
+            SemanticTreeChanged.raise(*this, hold ? winrt::box_value(*hold) : nullptr);
         });
 
         auto pfnClearQuickFix = [this] { ClearQuickFix(); };

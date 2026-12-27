@@ -1299,7 +1299,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         // reader from starting on the text.
         if (const auto peer{ _semanticPeer.load() }; peer && args)
         {
-            peer->HoldScreenText(winrt::unbox_value<bool>(args));
+            peer->HoldScreenText(winrt::unbox_value<uint32_t>(args));
         }
         if (_semanticTreePending.exchange(true))
         {
@@ -1312,6 +1312,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                 if (!self->_IsClosing() && self->_automationPeer)
                 {
                     self->_automationPeer->RefreshSemanticTree();
+                    self->_automationPeer->CatchUpWithScreenText();
                 }
             }
         });

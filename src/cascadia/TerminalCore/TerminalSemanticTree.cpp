@@ -32,9 +32,23 @@ void Terminal::SetSemanticTreeMode(const int mode, const bool enable)
     _semanticTreeAfter();
 }
 
+// How long the screen's text waits for a program that asked about the mode to turn it on, and then for its first tree
+static constexpr uint32_t askedHold = 500;
+static constexpr uint32_t startedHold = 1000;
+
 int Terminal::GetSemanticTreeMode(const int mode) const noexcept
 {
     _assertLocked();
+    // Only a program that can describe its interface asks. Many draw it before they read the answer, and
+    // a screen reader would start on that.
+    if (mode == Osc508::Session::k_mode_session && !_semanticTree.enabled() && _pfnSemanticTreeChanged)
+    {
+        try
+        {
+            _pfnSemanticTreeChanged(askedHold);
+        }
+        CATCH_LOG();
+    }
     return _semanticTree.mode_value(mode);
 }
 
@@ -64,14 +78,14 @@ void Terminal::_semanticTreeAfter()
     }
     const auto wasEnabled = std::exchange(_semanticTreeWasEnabled, _semanticTree.enabled());
     const auto started = _semanticTree.enabled() && !wasEnabled;
-    std::optional<bool> replaces;
+    std::optional<uint32_t> hold;
     if (_semanticTree.tree())
     {
-        replaces = !_semanticTree.tree()->supplement;
+        hold = _semanticTree.tree()->supplement ? 0 : startedHold;
     }
     else if (started || !_semanticTree.enabled())
     {
-        replaces = started;
+        hold = started ? startedHold : 0;
     }
     if (_semanticTree.tree() != _semanticTreeSeen || _semanticTree.has_announcements())
     {
@@ -85,17 +99,17 @@ void Terminal::_semanticTreeAfter()
         }
         if (_pfnSemanticTreeChanged)
         {
-            _pfnSemanticTreeChanged(replaces);
+            _pfnSemanticTreeChanged(hold);
         }
     }
     else if (_pfnSemanticTreeChanged && _semanticTree.enabled())
     {
         // The modes for actions may have changed.
-        _pfnSemanticTreeChanged(replaces);
+        _pfnSemanticTreeChanged(hold);
     }
 }
 
-void Terminal::SetSemanticTreeChangedCallback(std::function<void(std::optional<bool>)> pfn) noexcept
+void Terminal::SetSemanticTreeChangedCallback(std::function<void(std::optional<uint32_t>)> pfn) noexcept
 {
     _pfnSemanticTreeChanged.swap(pfn);
 }

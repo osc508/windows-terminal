@@ -99,6 +99,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         _termControl = {};
         _semanticTimer.Destroy();
         _semanticSayTimer.Destroy();
+        _screenTextTimer.Destroy();
     }
 
     // Method Description:
@@ -109,7 +110,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     // - <none>
     void TermControlAutomationPeer::SignalSelectionChanged()
     {
-        if (_screenTextIsQuiet())
+        if (_missScreenText())
         {
             return;
         }
@@ -139,7 +140,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     // - <none>
     void TermControlAutomationPeer::SignalTextChanged()
     {
-        if (_screenTextIsQuiet())
+        if (_missScreenText())
         {
             return;
         }
@@ -169,7 +170,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     // - <none>
     void TermControlAutomationPeer::SignalCursorChanged()
     {
-        if (_screenTextIsQuiet())
+        if (_missScreenText())
         {
             return;
         }
@@ -198,9 +199,14 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
     void TermControlAutomationPeer::NotifyNewOutput(std::wstring_view newOutput)
     {
-        if (_screenTextIsQuiet())
+        if (_missScreenText())
         {
             _keyEvents.lock()->clear();
+            // More than anyone would listen to isn't worth keeping.
+            if (const auto missed = _outputMissed.lock(); !_semanticTreeReplaces.load(std::memory_order_relaxed) && missed->size() < 4000)
+            {
+                missed->append(newOutput);
+            }
             return;
         }
         auto sanitized{ Sanitize(newOutput) };
@@ -870,15 +876,62 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         }
     }
 
-    void TermControlAutomationPeer::HoldScreenText(const bool hold) noexcept
+    void TermControlAutomationPeer::HoldScreenText(const uint32_t milliseconds) noexcept
     {
-        // If the tree doesn't come, the text is only late.
-        _screenTextHeldUntil.store(hold ? GetTickCount64() + 1000 : 0, std::memory_order_relaxed);
+        _screenTextHeldUntil.store(milliseconds ? GetTickCount64() + milliseconds : 0, std::memory_order_relaxed);
+    }
+
+    void TermControlAutomationPeer::CatchUpWithScreenText()
+    {
+        _screenTextTimer.Stop();
+        if (_semanticTreeReplaces.load(std::memory_order_relaxed))
+        {
+            // The program described what it drew, so that isn't news.
+            _screenTextMissed.store(false, std::memory_order_relaxed);
+            _outputMissed.lock()->clear();
+            return;
+        }
+        const auto until = _screenTextHeldUntil.load(std::memory_order_relaxed);
+        if (const auto now = GetTickCount64(); now < until)
+        {
+            // A little later, for text that is being looked at just as the wait ends
+            _screenTextTimer.Interval(std::chrono::milliseconds{ until - now + 20 });
+            _screenTextTimer.Tick([weakThis{ get_weak() }](auto&&, auto&&) {
+                if (const auto self{ weakThis.get() })
+                {
+                    self->CatchUpWithScreenText();
+                }
+            });
+            _screenTextTimer.Start();
+            return;
+        }
+        if (_screenTextMissed.exchange(false, std::memory_order_relaxed))
+        {
+            std::wstring output;
+            _outputMissed.lock()->swap(output);
+            SignalTextChanged();
+            SignalCursorChanged();
+            NotifyNewOutput(output);
+        }
     }
 
     bool TermControlAutomationPeer::_screenTextIsQuiet() const noexcept
     {
         return _semanticTreeReplaces.load(std::memory_order_relaxed) || GetTickCount64() < _screenTextHeldUntil.load(std::memory_order_relaxed);
+    }
+
+    // Whether the screen's text has to stay quiet. If so, there may be something to catch up with.
+    bool TermControlAutomationPeer::_missScreenText() noexcept
+    {
+        if (!_screenTextIsQuiet())
+        {
+            return false;
+        }
+        if (!_semanticTreeReplaces.load(std::memory_order_relaxed))
+        {
+            _screenTextMissed.store(true, std::memory_order_relaxed);
+        }
+        return true;
     }
 
     // Whether it's time to say something again. If it isn't, there will be another refresh when it is.

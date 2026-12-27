@@ -202,7 +202,8 @@ public:
     SemanticTree TakeSemanticTree();
     // It's called with whether a tree replaces the screen, or is about to because a program has started.
     // Without a value, that's the same as before.
-    void SetSemanticTreeChangedCallback(std::function<void(std::optional<bool>)> pfn) noexcept;
+    // The callback gets how long the screen's text should stay quiet from now, in milliseconds, if that changed.
+    void SetSemanticTreeChangedCallback(std::function<void(std::optional<uint32_t>)> pfn) noexcept;
     // These return what to send to the program. The caller sends it after letting go of the lock.
     std::wstring WantSemanticTree();
     std::wstring PollSemanticTree();
@@ -389,7 +390,7 @@ private:
     std::function<void(std::wstring_view, std::wstring_view)> _pfnShowNotification;
     std::function<void()> _pfnClearQuickFix;
     std::function<void(int32_t, int32_t)> _pfnWindowSizeChanged;
-    std::function<void(std::optional<bool>)> _pfnSemanticTreeChanged;
+    std::function<void(std::optional<uint32_t>)> _pfnSemanticTreeChanged;
 
     ::Microsoft::Console::Osc508::Session _semanticTree;
     std::shared_ptr<const ::Microsoft::Console::Osc508::Tree> _semanticTreeSeen;
