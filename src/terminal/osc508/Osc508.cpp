@@ -110,6 +110,15 @@ namespace Microsoft::Console::Osc508
         return it == object.end() ? null : *it;
     }
 
+    /* A field that had another name before draft 0.3.22. Programs that are already
+     * out still send the old one. */
+    static json const&
+    renamed(json const& object, char const* name, char const* old_name)
+    {
+        auto const& v = field(object, name);
+        return v.is_null() ? field(object, old_name) : v;
+    }
+
     /* Something the shape of the tree depends on, so it can't be ignored. */
     static json const&
     required_list(json const& object, char const* name)
@@ -256,7 +265,8 @@ namespace Microsoft::Console::Osc508
         node->multiselectable = flag("multiselectable").value_or(false);
         node->readonly = flag("readonly").value_or(false);
         /* Any mistake counts as true, so that it can't expose a password. */
-        node->is_protected = flag("protected").value_or(!field(v, "protected").is_null());
+        auto const hides = [&](char const* name) { return flag(name).value_or(!field(v, name).is_null()); };
+        node->is_protected = hides("secret") || hides("protected");
 
         if (auto const checked = flag("checked"))
             node->checked = *checked ? Checked::eTRUE : Checked::eFALSE;
@@ -285,7 +295,7 @@ namespace Microsoft::Console::Osc508
         node->cols = count("cols", 0);
         node->row = count("row", 0);
         node->col = count("col", 0);
-        node->active = count("active", 1);
+        node->active = narrowed<uint32_t>(ranged(renamed(v, "active_descendant", "active"), 1, UINT32_MAX));
 
         if (auto const& live = field(v, "live"); live == "off")
             node->live = Live::eOFF;
@@ -294,7 +304,7 @@ namespace Microsoft::Console::Osc508
         else if (live == "assertive")
             node->live = Live::eASSERTIVE;
 
-        if (auto const& sel = field(v, "sel"); sel.is_object())
+        if (auto const& sel = renamed(v, "selection", "sel"); sel.is_object())
         {
             auto const anchor = ranged(field(sel, "anchor"), 0, UINT32_MAX);
             auto const focus = ranged(field(sel, "focus"), 0, UINT32_MAX);
