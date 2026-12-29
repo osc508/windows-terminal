@@ -359,6 +359,14 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
     XamlAutomation::ITextRangeProvider TermControlAutomationPeer::RangeFromChild(XamlAutomation::IRawElementProviderSimple /*childElement*/)
     {
+        // A program's nodes aren't part of the screen's text. The range below would be an empty one, and
+        // Narrator says the text of a list item's range rather than its name. It may ask even while the
+        // tree replaces the text, when it got hold of the text pattern before the tree came.
+        if (!_semanticNodes.empty())
+        {
+            throw winrt::hresult_invalid_argument();
+        }
+
         UIA::ITextRangeProvider* returnVal;
         // ScreenInfoUiaProvider doesn't actually use parameter, so just pass in nullptr
         THROW_IF_FAILED(_uiaProvider->RangeFromChild(/* IRawElementProviderSimple */ nullptr,
