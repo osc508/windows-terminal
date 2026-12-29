@@ -29,6 +29,7 @@ namespace Microsoft::Console::Osc508
     static constexpr auto k_max_text = size_t{ 1024 };
     static constexpr auto k_max_value = size_t{ 16 * 1024 };
     static constexpr auto k_max_custom_actions = size_t{ 16 };
+    static constexpr auto k_max_related = size_t{ 16 };
 
     static constexpr auto k_chunk_gap = uint64_t{ 1000 };
     static constexpr auto k_demand_retry = uint64_t{ 2000 };
@@ -164,14 +165,22 @@ namespace Microsoft::Console::Osc508
         return clean(v.get<std::string>(), k_max_text);
     }
 
+    /* The related nodes that count: the first different ones, up to a limit */
     static std::vector<uint32_t>
     ids(json const& v)
     {
         auto result = std::vector<uint32_t>{};
-        if (v.is_array())
-            for (auto const& item : v)
-                if (auto const id = node_id(item))
-                    result.push_back(*id);
+        if (!v.is_array())
+            return result;
+        for (auto const& item : v)
+        {
+            auto const id = node_id(item);
+            if (!id || std::find(result.begin(), result.end(), *id) != result.end())
+                continue;
+            result.push_back(*id);
+            if (result.size() == k_max_related)
+                break;
+        }
         return result;
     }
 

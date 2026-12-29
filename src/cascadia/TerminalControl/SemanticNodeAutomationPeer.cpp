@@ -218,7 +218,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         }
     }
 
-    // What the nodes that another one refers to say, which may be hidden ones.
+    // What the nodes that another one refers to say, which may be hidden ones. Many nodes can refer to the
+    // same long texts, so there's a limit to what each of them copies.
+    static constexpr size_t MaxRelatedText = 4096;
     static std::string textOf(const Tree& tree, const std::vector<uint32_t>& ids)
     {
         std::string all;
@@ -228,8 +230,22 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             {
                 if (const auto& text = node->label ? node->label : node->value; text && !text->empty())
                 {
-                    all += (all.empty() ? "" : " ") + *text;
+                    if (!all.empty())
+                    {
+                        all += ' ';
+                    }
+                    // Cut between characters.
+                    auto end = std::min(text->size(), MaxRelatedText - std::min(all.size(), MaxRelatedText));
+                    while (end > 0 && end < text->size() && (static_cast<uint8_t>((*text)[end]) & 0xc0) == 0x80)
+                    {
+                        --end;
+                    }
+                    all.append(*text, 0, end);
                 }
+            }
+            if (all.size() >= MaxRelatedText)
+            {
+                break;
             }
         }
         return all;
