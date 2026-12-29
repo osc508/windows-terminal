@@ -396,6 +396,21 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             // A value that's already the name would be said twice.
             offered = node->is_text_field() || (!HasText(*node) && node->value && (node->label || !node->labelled_by.empty()));
             break;
+        // Screen readers get the headers of a cell from these.
+        case PatternInterface::Grid:
+            offered = Table::is_table(_role);
+            break;
+        case PatternInterface::Table:
+        {
+            // Only tables with headers have this one.
+            const auto table = Table::is_table(_role) ? _table().second : Table{};
+            offered = !table.column_headers().empty() || !table.row_headers().empty();
+            break;
+        }
+        case PatternInterface::GridItem:
+        case PatternInterface::TableItem:
+            offered = Table::is_cell(_role) && _table().second.find(_id);
+            break;
         case PatternInterface::Text:
         {
             if (!HasText(*node))
@@ -797,6 +812,123 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             throw winrt::hresult_error(UIA_E_NOTSUPPORTED);
         }
+    }
+
+    std::pair<uint32_t, Table> SemanticNodeAutomationPeer::_table() const
+    {
+        const auto terminal = _terminal.get();
+        if (!terminal || !terminal->SemanticTree().tree)
+        {
+            return {};
+        }
+        const auto& tree = *terminal->SemanticTree().tree;
+        const auto id = Table::is_table(_role) ? _id : Table::around(tree, _id, [&](const uint32_t child) {
+            const auto parent = terminal->SemanticParent(child);
+            return parent ? parent->_id : 0u;
+        });
+        return { id, Table{ tree, id } };
+    }
+
+    com_array<XamlProvider> SemanticNodeAutomationPeer::_providers(const std::vector<uint32_t>& ids) const
+    {
+        std::vector<XamlProvider> providers;
+        if (const auto terminal = _terminal.get())
+        {
+            for (const auto id : ids)
+            {
+                if (const auto node = terminal->SemanticNode(id))
+                {
+                    providers.emplace_back(node->Provider());
+                }
+            }
+        }
+        return com_array<XamlProvider>{ providers };
+    }
+
+    static int32_t index(const uint32_t value)
+    {
+        return static_cast<int32_t>(std::min<uint32_t>(value, INT32_MAX));
+    }
+
+    int32_t SemanticNodeAutomationPeer::RowCount() const
+    {
+        return index(_table().second.rows);
+    }
+
+    int32_t SemanticNodeAutomationPeer::ColumnCount() const
+    {
+        return index(_table().second.cols);
+    }
+
+    // Null for a cell that the program hasn't sent, as in a long table that has scrolled.
+    XamlProvider SemanticNodeAutomationPeer::GetItem(const int32_t row, const int32_t column) const
+    {
+        const auto terminal = _terminal.get();
+        const auto table = _table().second;
+        if (row < 0 || column < 0 || row >= index(table.rows) || column >= index(table.cols))
+        {
+            throw winrt::hresult_invalid_argument();
+        }
+        const auto cell = table.at(static_cast<uint32_t>(row), static_cast<uint32_t>(column));
+        const auto node = terminal && cell ? terminal->SemanticNode(cell->id) : nullptr;
+        return node ? node->Provider() : nullptr;
+    }
+
+    Windows::UI::Xaml::Automation::RowOrColumnMajor SemanticNodeAutomationPeer::RowOrColumnMajor() const
+    {
+        return Windows::UI::Xaml::Automation::RowOrColumnMajor::RowMajor;
+    }
+
+    com_array<XamlProvider> SemanticNodeAutomationPeer::GetColumnHeaders() const
+    {
+        return _providers(_table().second.column_headers());
+    }
+
+    com_array<XamlProvider> SemanticNodeAutomationPeer::GetRowHeaders() const
+    {
+        return _providers(_table().second.row_headers());
+    }
+
+    int32_t SemanticNodeAutomationPeer::Row() const
+    {
+        const auto table = _table().second;
+        const auto cell = table.find(_id);
+        return cell ? index(cell->row) : 0;
+    }
+
+    int32_t SemanticNodeAutomationPeer::Column() const
+    {
+        const auto table = _table().second;
+        const auto cell = table.find(_id);
+        return cell ? index(cell->col) : 0;
+    }
+
+    // The protocol has no cells that span several.
+    int32_t SemanticNodeAutomationPeer::RowSpan() const
+    {
+        return 1;
+    }
+
+    int32_t SemanticNodeAutomationPeer::ColumnSpan() const
+    {
+        return 1;
+    }
+
+    XamlProvider SemanticNodeAutomationPeer::ContainingGrid() const
+    {
+        const auto terminal = _terminal.get();
+        const auto grid = terminal ? terminal->SemanticNode(_table().first) : nullptr;
+        return grid ? grid->Provider() : nullptr;
+    }
+
+    com_array<XamlProvider> SemanticNodeAutomationPeer::GetColumnHeaderItems() const
+    {
+        return _providers(_table().second.column_headers(_id));
+    }
+
+    com_array<XamlProvider> SemanticNodeAutomationPeer::GetRowHeaderItems() const
+    {
+        return _providers(_table().second.row_headers(_id));
     }
 #pragma endregion
 }

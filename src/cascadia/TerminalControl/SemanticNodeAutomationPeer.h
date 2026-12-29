@@ -8,6 +8,7 @@
 #pragma once
 
 #include "TermControlAutomationPeer.h"
+#include "../../terminal/osc508/Table.hpp"
 #include "../../terminal/osc508/TextUnits.hpp"
 
 namespace winrt::Microsoft::Terminal::Control::implementation
@@ -20,7 +21,11 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                                                                             winrt::Windows::UI::Xaml::Automation::Provider::ISelectionProvider,
                                                                             winrt::Windows::UI::Xaml::Automation::Provider::IExpandCollapseProvider,
                                                                             winrt::Windows::UI::Xaml::Automation::Provider::IScrollItemProvider,
-                                                                            winrt::Windows::UI::Xaml::Automation::Provider::IValueProvider>
+                                                                            winrt::Windows::UI::Xaml::Automation::Provider::IValueProvider,
+                                                                            winrt::Windows::UI::Xaml::Automation::Provider::IGridProvider,
+                                                                            winrt::Windows::UI::Xaml::Automation::Provider::ITableProvider,
+                                                                            winrt::Windows::UI::Xaml::Automation::Provider::IGridItemProvider,
+                                                                            winrt::Windows::UI::Xaml::Automation::Provider::ITableItemProvider>
     {
         using Tree = ::Microsoft::Console::Osc508::Tree;
         using Node = ::Microsoft::Console::Osc508::Node;
@@ -85,6 +90,19 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         bool IsReadOnly() const;
         hstring Value() const;
         void SetValue(const hstring& value) const;
+        int32_t RowCount() const;
+        int32_t ColumnCount() const;
+        Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple GetItem(int32_t row, int32_t column) const;
+        Windows::UI::Xaml::Automation::RowOrColumnMajor RowOrColumnMajor() const;
+        com_array<Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple> GetColumnHeaders() const;
+        com_array<Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple> GetRowHeaders() const;
+        int32_t Row() const;
+        int32_t Column() const;
+        int32_t RowSpan() const;
+        int32_t ColumnSpan() const;
+        Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple ContainingGrid() const;
+        com_array<Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple> GetColumnHeaderItems() const;
+        com_array<Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple> GetRowHeaderItems() const;
 #pragma endregion
 
         // Null once the node has left the tree, though something may still hold on to the peer.
@@ -100,6 +118,10 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         void SelectText(::Microsoft::Console::Osc508::TextRange range) const;
 
     private:
+        // The table this node is, or the one it's a cell of, and that table's id. It's empty for anything else.
+        std::pair<uint32_t, ::Microsoft::Console::Osc508::Table> _table() const;
+        com_array<Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple> _providers(const std::vector<uint32_t>& ids) const;
+
         winrt::weak_ref<TermControlAutomationPeer> _terminal;
         uint32_t _id;
         std::string _role;

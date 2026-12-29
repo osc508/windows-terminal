@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Henry Catalini Smith.
 // Licensed under the MIT license.
 
-/* Checks TextUnits.hpp. Builds anywhere: c++ -std=c++20 units.cpp && ./a.out */
+/* Checks TextUnits.hpp and Table.hpp. Builds anywhere: c++ -std=c++20 units.cpp && ./a.out */
 
+#include "../Table.hpp"
 #include "../TextUnits.hpp"
 
 #include <cstdio>
@@ -29,8 +30,128 @@ static FieldText field(std::wstring text)
     return result;
 }
 
+using Ids = std::vector<uint32_t>;
+using Place = std::optional<uint32_t>;
+
+static void add(Tree& tree, uint32_t id, char const* role, Ids children = {}, Place row = {}, Place col = {})
+{
+    auto node = std::make_shared<Node>();
+    node->id = id;
+    node->role = role;
+    node->children = std::move(children);
+    node->row = row;
+    node->col = col;
+    tree.nodes[id] = std::move(node);
+}
+
+static Node& edit(Tree& tree, uint32_t id)
+{
+    return const_cast<Node&>(*tree.get(id));
+}
+
+static void tables()
+{
+    /* Two rows of customers, as the example program sends them. */
+    auto grid = Tree{};
+    add(grid, 1, "grid", { 10, 20, 30 });
+    add(grid, 10, "row", { 11, 12 }, 0);
+    add(grid, 11, "columnheader", {}, 0, 0);
+    add(grid, 12, "columnheader", {}, 0, 1);
+    add(grid, 20, "row", { 21, 22 }, 1);
+    add(grid, 21, "rowheader", {}, 1, 0);
+    add(grid, 22, "gridcell", {}, 1, 1);
+    add(grid, 30, "row", { 31, 32 }, 2);
+    add(grid, 31, "rowheader", {}, 2, 0);
+    add(grid, 32, "gridcell", {}, 2, 1);
+    auto const given = Table{ grid, 1 };
+    expect("the size of a table", given.rows == 3 && given.cols == 2);
+    expect("all its headers", given.column_headers() == Ids{ 11, 12 } && given.row_headers() == Ids{ 21, 31 });
+    expect("a cell's column header", given.column_headers(32) == Ids{ 12 });
+    expect("a cell's row header", given.row_headers(32) == Ids{ 31 });
+    expect("a row header has a column header", given.column_headers(31) == Ids{ 11 });
+    expect("but not itself", given.row_headers(31).empty());
+    expect("a column header has none", given.column_headers(12).empty() && given.row_headers(12).empty());
+    expect("a cell by its place", given.at(2, 1) && given.at(2, 1)->id == 32 && !given.at(3, 0));
+    expect("a row isn't a cell", !given.find(20) && given.column_headers(20).empty());
+
+    /* The same without places. */
+    auto ordered = grid;
+    for (auto& [id, node] : ordered.nodes)
+    {
+        auto copy = std::make_shared<Node>(*node);
+        copy->row = copy->col = std::nullopt;
+        node = std::move(copy);
+    }
+    auto const counted = Table{ ordered, 1 };
+    expect("cells count from the first", counted.find(32) && counted.find(32)->row == 2 && counted.find(32)->col == 1);
+    expect("and find their headers", counted.column_headers(32) == Ids{ 12 } && counted.row_headers(32) == Ids{ 31 });
+    edit(ordered, 22).col = 5;
+    edit(ordered, 20).row = 7;
+    auto const mixed = Table{ ordered, 1 };
+    expect("places count on from a given one", mixed.find(22)->row == 7 && mixed.find(22)->col == 5 && mixed.find(32)->row == 8);
+    expect("a column without a header", mixed.column_headers(22).empty() && mixed.row_headers(22) == Ids{ 21 });
+
+    /* A long table that has scrolled, with and without its header row. */
+    auto scrolled = Tree{};
+    add(scrolled, 1, "table", { 10, 20 });
+    edit(scrolled, 1).rows = 50001;
+    edit(scrolled, 1).cols = 4;
+    add(scrolled, 10, "row", { 11 }, 0);
+    add(scrolled, 11, "columnheader", {}, {}, 3);
+    add(scrolled, 20, "row", { 21 });
+    add(scrolled, 21, "cell", {}, 900, 3);
+    auto const some = Table{ scrolled, 1 };
+    expect("the size counts rows that aren't there", some.rows == 50001 && some.cols == 4);
+    expect("a header far above", some.column_headers(21) == Ids{ 11 } && some.find(21)->row == 900);
+    edit(scrolled, 1).children = { 20 };
+    auto const without = Table{ scrolled, 1 };
+    expect("no header if it isn't sent", without.column_headers(21).empty() && without.column_headers().empty() && without.find(21));
+
+    /* Two header rows in a group, a hidden header, a table in a cell, and no headers at all. */
+    auto deep = Tree{};
+    add(deep, 1, "table", { 2, 40 });
+    add(deep, 2, "rowgroup", { 10, 20 });
+    add(deep, 10, "row", { 11, 12 });
+    add(deep, 11, "columnheader");
+    add(deep, 12, "columnheader");
+    add(deep, 20, "row", { 21, 22 });
+    add(deep, 21, "columnheader");
+    add(deep, 22, "columnheader");
+    add(deep, 40, "row", { 41, 42 });
+    add(deep, 41, "cell");
+    add(deep, 42, "cell", { 50 });
+    add(deep, 50, "table", { 51 });
+    add(deep, 51, "row", { 52 });
+    add(deep, 52, "cell");
+    auto const outer = Table{ deep, 1 };
+    expect("several header rows", outer.column_headers(42) == Ids{ 12, 22 } && outer.find(42)->row == 2);
+    expect("a table in a cell is its own", !outer.find(52) && outer.cells.size() == 6);
+    edit(deep, 22).hidden = true;
+    expect("a hidden header isn't one", Table{ deep, 1 }.column_headers(42) == Ids{ 12 });
+    auto const inner = Table{ deep, 50 };
+    expect("a table without headers", inner.find(52) && inner.column_headers(52).empty() && inner.row_headers(52).empty());
+    auto const parent_of = [&](uint32_t id) {
+        for (auto const& [parent, node] : deep.nodes)
+            if (std::ranges::find(node->children, id) != node->children.end())
+                return parent;
+        return uint32_t{ 0 };
+    };
+    expect("the table around a cell", Table::around(deep, 52, parent_of) == 50 && Table::around(deep, 42, parent_of) == 1);
+    expect("and around nothing else", Table::around(deep, 40, parent_of) == 0 && Table::around(deep, 99, parent_of) == 0);
+
+    auto odd = Tree{};
+    add(odd, 1, "grid", { 2 });
+    add(odd, 2, "row", { 3, 4 }, UINT32_MAX);
+    add(odd, 3, "cell", {}, {}, UINT32_MAX);
+    add(odd, 4, "cell");
+    expect("the largest places", Table{ odd, 1 }.rows == UINT32_MAX && Table{ odd, 1 }.cols == UINT32_MAX);
+    expect("no table", Table{ odd, 2 }.cells.empty() && Table{ odd, 9 }.cells.empty());
+}
+
 int main()
 {
+    tables();
+
     auto const words = field(L"git  commit now");
     auto const at = [](size_t start, size_t end) { return TextRange{ start, end }; };
     auto const expanded = [](FieldText const& f, size_t start, Unit unit) {
