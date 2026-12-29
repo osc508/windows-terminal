@@ -119,6 +119,12 @@ check_updates(json const& cases)
     return failed;
 }
 
+static std::optional<Key>
+test_key()
+{
+    return Key{ { 12345, 54321, 33333 } };
+}
+
 static int
 check_messages(json const& cases)
 {
@@ -128,6 +134,7 @@ check_messages(json const& cases)
         auto session = Session{};
         auto now = uint64_t{ 0 };
         session.set_wanted(now);
+        session.set_key_source(test_key);
         session.enable(false, now);
 
         /* Windows Terminal's parser gives a dispatcher what's between
@@ -177,6 +184,7 @@ static int
 check_actions()
 {
     auto session = Session{};
+    session.set_key_source(test_key);
     auto failed = 0;
     auto const expect = [&](char const* what, std::string const& got, std::string const& want) {
         if (got != want)
@@ -190,7 +198,7 @@ check_actions()
          *  {"id":1,"role":"group","children":[70000]},
          *  {"id":70000,"role":"textbox","actions":["click","set_value"],
          *   "custom_actions":[{"id":3,"label":"Stage"}]}]} */
-    auto const tree = std::string{ "t=update:f=1;"
+    auto const tree = std::string{ "t=update:f=1:k=12345.54321.33333;"
                                    "eyJmdWxsIjp0cnVlLCJzZXEiOjEsInJvb3QiOjEsImZvY3VzIjoxLCJuYW1lIjoidCIsIm5vZGVzIjpb"
                                    "eyJpZCI6MSwicm9sZSI6Imdyb3VwIiwiY2hpbGRyZW4iOls3MDAwMF19LHsiaWQiOjcwMDAwLCJyb2xl"
                                    "IjoidGV4dGJveCIsImFjdGlvbnMiOlsiY2xpY2siLCJzZXRfdmFsdWUiXSwiY3VzdG9tX2FjdGlvbnMi"
@@ -201,7 +209,7 @@ check_actions()
     session.set_mode(2509, true, false, 0);
     expect("2509 without a session", std::to_string(session.mode_value(2509)), "2");
     session.set_mode(2508, true, false, 0);
-    expect("capabilities", session.take_replies(), "\x1b[?508;1;1;4;1024;10000;7y");
+    expect("capabilities", session.take_replies(), "\x1b[?508;1;1;4;1024;10000;7;12345;54321;33333y");
     session.set_wanted(0);
     expect("demand", session.take_replies(), "\x1b[?508;2y");
     send(tree);
@@ -222,6 +230,48 @@ check_actions()
     session.screen_changed(false);
     expect("leaving the alternate screen", std::to_string(session.mode_value(2508)), "2");
     expect("nothing said at the end", session.take_replies(), "");
+    return failed;
+}
+
+/* Each session has a key of its own, and nothing counts without it. */
+static int
+check_keys()
+{
+    auto failed = 0;
+    auto const expect = [&](bool ok, char const* what) {
+        if (ok)
+            return;
+        std::printf("FAIL keys: %s\n", what);
+        ++failed;
+    };
+    auto const send = [](Session& session, std::string const& key) {
+        /* {"full":true,"seq":1,"root":1,"focus":1,"name":"t","nodes":[{"id":1,"role":"group"}]} */
+        auto const osc = "t=update:f=1" + key + ";eyJmdWxsIjp0cnVlLCJzZXEiOjEsInJvb3QiOjEsImZvY3VzIjoxLCJuYW1lIjoidCIsIm5vZGVzIjpbeyJpZCI6MSwicm9sZSI6Imdyb3VwIn1dfQ";
+        session.sequence(osc, osc.size() + 7, 0);
+    };
+
+    auto session = Session{};
+    session.set_key_source([] { return std::optional{ Key{ { 1, 65535, 3 } } }; });
+    session.enable(false, 0);
+    expect(session.take_replies() == "\x1b[?508;1;1;4;1024;10000;7;1;65535;3y", "capabilities");
+    send(session, "");
+    send(session, ":k=1.65535.4");
+    expect(!session.tree() && session.take_replies().empty(), "wrong ones");
+    send(session, ":k=1.65535.3");
+    expect(session.tree() != nullptr, "the right one");
+
+    /* Also if the mode was already set. */
+    session.set_key_source(&Key::random);
+    session.enable(false, 0);
+    auto const first = session.take_replies();
+    session.enable(false, 0);
+    expect(first != session.take_replies(), "a new one each time");
+    send(session, ":k=1.65535.3");
+    expect(!session.tree(), "the last session's");
+
+    session.set_key_source([] { return std::optional<Key>{}; });
+    session.enable(false, 0);
+    expect(!session.enabled() && session.take_replies().empty(), "no randomness");
     return failed;
 }
 
@@ -259,7 +309,7 @@ int main(int argc, char* argv[])
         return 2;
     auto updates = std::ifstream{ argv[1] }, messages = std::ifstream{ argv[2] };
     auto const u = json::parse(updates), m = json::parse(messages);
-    auto const failed = check_updates(u) + check_messages(m) + check_actions() + check_names();
+    auto const failed = check_updates(u) + check_messages(m) + check_actions() + check_names() + check_keys();
     std::printf("%zu updates, %zu messages, %d failed\n", u.size(), m.size(), failed);
     return failed ? 1 : 0;
 }

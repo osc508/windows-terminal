@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -115,6 +116,21 @@ namespace Microsoft::Console::Osc508
         bool assertive;
     };
 
+    /* Tells the program that started a session from text that is only printed,
+     * such as a file or a log. It's sent to the program with the capabilities,
+     * where printed text can't see it, and every sequence has to repeat it
+     * (§6.2). Never log it or show it.
+     */
+    struct Key {
+        std::array<uint16_t, 3> parts{};
+
+        /* A new one, or nothing if the system has no randomness to give. */
+        static std::optional<Key> random();
+
+        /* The parts in decimal, with @separator between them. */
+        std::string str(char separator) const;
+    };
+
     /* One terminal's side of the protocol. */
     class Session
     {
@@ -150,6 +166,11 @@ namespace Microsoft::Console::Osc508
 
         void set_mode(int mode, bool set, bool alternate_screen, uint64_t now);
 
+        /* Where the key of each new session comes from. Tests need known ones. */
+        void set_key_source(std::function<std::optional<Key>()> source) { m_new_key = std::move(source); }
+
+        /* Every session gets a new key, also if the mode was already set.
+         * Without one there's no session. */
         void enable(bool alternate_screen, uint64_t now);
         void end() noexcept;
         void set_wanted(uint64_t now);
@@ -174,6 +195,7 @@ namespace Microsoft::Console::Osc508
             std::string kind;
             std::optional<uint32_t> id, index;
             bool more{ false }, full{ false };
+            std::string key{};
         };
         struct Partial
         {
@@ -198,6 +220,8 @@ namespace Microsoft::Console::Osc508
 
         bool m_enabled{ false };
         bool m_wanted{ false };
+        std::function<std::optional<Key>()> m_new_key{ &Key::random };
+        std::string m_key{}; /* as sequences have to give it */
         bool m_numeric_actions{ false };
         bool m_text_actions{ false };
         bool m_started_on_alternate{ false };
