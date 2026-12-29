@@ -36,6 +36,10 @@ jobs:
       - name: Check it through UI Automation
         timeout-minutes: 5
         run: python tools/osc508/check.py (Get-ChildItem _run -Recurse -Filter WindowsTerminal.exe).FullName _poc/demo/list.py _check
+      - name: Check the headers of tables
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: python tools/osc508/check_table.py (Get-ChildItem _run -Recurse -Filter WindowsTerminal.exe).FullName
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
