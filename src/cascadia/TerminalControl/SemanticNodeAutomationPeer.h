@@ -8,6 +8,7 @@
 #pragma once
 
 #include "TermControlAutomationPeer.h"
+#include "../../terminal/osc508/Numbers.hpp"
 #include "../../terminal/osc508/Table.hpp"
 #include "../../terminal/osc508/TextUnits.hpp"
 
@@ -113,6 +114,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         bool Accepts(std::string_view action) const;
         void Act(std::string_view action) const;
         void SetNumber(double value) const;
+        bool IsNumberReadOnly() const;
 
         // Whether the node has text that a screen reader can move through.
         static bool HasText(const Node& node) noexcept;

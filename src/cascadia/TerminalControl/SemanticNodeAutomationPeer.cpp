@@ -29,7 +29,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         explicit SemanticRangeProvider(winrt::com_ptr<SemanticNodeAutomationPeer> peer) :
             _peer{ std::move(peer) } {}
 
-        bool IsReadOnly() const { return !_peer->Accepts("set_value"sv) && !_peer->Accepts("increment"sv); }
+        bool IsReadOnly() const { return _peer->IsNumberReadOnly(); }
         double Value() const { return _get(&Node::num, 0); }
         double Minimum() const { return _get(&Node::min, 0); }
         double Maximum() const { return _get(&Node::max, 100); }
@@ -252,6 +252,11 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         }
     }
 
+    bool SemanticNodeAutomationPeer::IsNumberReadOnly() const
+    {
+        return !Accepts("set_value"sv) && !Accepts("increment"sv);
+    }
+
     // What the nodes that another one refers to say, which may be hidden ones. Many nodes can refer to the
     // same long texts, so there's a limit to what each of them copies.
     static constexpr size_t MaxRelatedText = 4096;
@@ -335,6 +340,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             return;
         }
         changed(AutomationElementIdentifiers::IsEnabledProperty(), !was->disabled, !is->disabled);
+        // Not for a spin button's number, because Narrator would say it twice, for this and for RangeValue.
         if (was->value && is->value)
         {
             changed(ValuePatternIdentifiers::ValueProperty(), to_hstring(*was->value), to_hstring(*is->value));
@@ -443,8 +449,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             offered = Accepts("scroll_into_view"sv);
             break;
         case PatternInterface::Value:
+            // JAWS doesn't say the number of a spin button that only has RangeValue. Chromium gives it both too.
             // A value that's already the name would be said twice.
-            offered = node->is_text_field() || (!HasText(*node) && node->value && (node->label || !node->labelled_by.empty()));
+            offered = node->is_text_field() || is_spin_button(*node) || (!HasText(*node) && node->value && (node->label || !node->labelled_by.empty()));
             break;
         // Screen readers get the headers of a cell from these.
         case PatternInterface::Grid:
@@ -866,17 +873,30 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     bool SemanticNodeAutomationPeer::IsReadOnly() const
     {
         const auto node = Current();
+        if (node && is_spin_button(*node))
+        {
+            return IsNumberReadOnly();
+        }
         return !node || node->readonly || !node->is_text_field();
     }
 
     hstring SemanticNodeAutomationPeer::Value() const
     {
         const auto node = Current();
-        return node ? to_hstring(node->value.value_or("")) : hstring{};
+        return node ? to_hstring(value_text(*node).value_or("")) : hstring{};
     }
 
     void SemanticNodeAutomationPeer::SetValue(const hstring& value) const
     {
+        if (const auto node = Current(); node && is_spin_button(*node))
+        {
+            const auto number = parse_number(to_string(value));
+            if (!number)
+            {
+                throw winrt::hresult_invalid_argument();
+            }
+            return SetNumber(*number);
+        }
         const auto terminal = _terminal.get();
         const auto core = terminal ? terminal->Core() : nullptr;
         if (!core || !core->SemanticTreeSetValue(_id, to_string(value)))

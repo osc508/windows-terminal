@@ -1,9 +1,10 @@
 // Copyright (c) 2026 Henry Catalini Smith.
 // Licensed under the MIT license.
 
-/* Checks Bounds.hpp, Table.hpp and TextUnits.hpp. Builds anywhere: c++ -std=c++20 units.cpp && ./a.out */
+/* Checks Bounds.hpp, Numbers.hpp, Table.hpp and TextUnits.hpp. Builds anywhere: c++ -std=c++20 units.cpp && ./a.out */
 
 #include "../Bounds.hpp"
+#include "../Numbers.hpp"
 #include "../Table.hpp"
 #include "../TextUnits.hpp"
 
@@ -250,6 +251,26 @@ int main()
     expect("a longer one after it leaves a menu", gap.wait(6000) == FocusGap::k_gap_after_menu && FocusGap::k_gap_after_menu > FocusGap::k_gap);
     gap.moved(6010, false);
     expect("which another move doesn't shorten", gap.wait(6010) == FocusGap::k_gap_after_menu - 10);
+
+    for (auto const& [number, text] : std::vector<std::pair<double, char const*>>{
+             { 7, "7" }, { 0, "0" }, { -0.0, "0" }, { -5, "-5" }, { 30, "30" }, { 100, "100" }, { 2.5, "2.5" }, { 0.1 + 0.2, "0.3" }, { 0.05, "0.05" }, { 12000, "12000" }, { 1e16, "10000000000000000" }, { 1e-7, "0.0000001" } })
+    {
+        expect(text, plain_number(number) == text);
+        expect("and back", std::abs(parse_number(text).value_or(1e300) - number) < 1e-9);
+    }
+    expect("the largest number fits", plain_number(1.7976931348623157e308).size() == 309 && plain_number(5e-324).starts_with("0.000"));
+    expect("text that isn't a number", !parse_number("") && !parse_number("7 o'clock") && !parse_number(" 7") && !parse_number("inf") && !parse_number("nan"));
+
+    auto number = Node{};
+    number.num = 7;
+    number.role = "slider";
+    expect("a slider's number isn't its value", !value_text(number));
+    number.role = "spinbutton";
+    expect("a spin button's number is", value_text(number) == "7");
+    number.value = "7 in the morning";
+    expect("unless it has words for it", value_text(number) == "7 in the morning");
+    number.num.reset();
+    expect("and without a number it's the words", value_text(number) == "7 in the morning" && !is_spin_button(number));
 
     std::printf("%d failed\n", failures);
     return failures ? 1 : 0;
