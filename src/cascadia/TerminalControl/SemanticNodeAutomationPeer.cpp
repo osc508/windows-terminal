@@ -137,9 +137,20 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         return english;
     }
 
+    // Whether it's selected, if that's known. A radio button's `checked` is this too, because UI Automation
+    // never lets one be toggled: pressing it again doesn't uncheck it.
+    static std::optional<bool> selection(const Node& node)
+    {
+        if (node.role == "radio" && node.checked)
+        {
+            return *node.checked == Checked::eTRUE;
+        }
+        return node.selected;
+    }
+
     static bool isToggle(const Node& node)
     {
-        return node.checked || node.pressed;
+        return node.role != "radio" && (node.checked || node.pressed);
     }
 
     static Windows::UI::Xaml::Automation::ToggleState toggleState(const Node& node)
@@ -352,12 +363,18 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             changed(ExpandCollapsePatternIdentifiers::ExpandCollapseStateProperty(), expandState(*was), expandState(*is));
         }
-        if (was->selected.value_or(false) != is->selected.value_or(false))
+        const auto wasSelected = selection(*was).value_or(false);
+        const auto isSelected = selection(*is).value_or(false);
+        if (wasSelected != isSelected)
         {
-            changed(SelectionItemPatternIdentifiers::IsSelectedProperty(), was->selected.value_or(false), is->selected.value_or(false));
-            if (is->selected.value_or(false))
+            changed(SelectionItemPatternIdentifiers::IsSelectedProperty(), wasSelected, isSelected);
+            if (isSelected)
             {
                 RaiseAutomationEvent(AutomationEvents::SelectionItemPatternOnElementSelected);
+            }
+            else if (_role == "radio")
+            {
+                RaiseAutomationEvent(AutomationEvents::SelectionItemPatternOnElementRemovedFromSelection);
             }
         }
     }
@@ -397,17 +414,18 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         switch (pattern)
         {
         case PatternInterface::Invoke:
-            offered = Accepts("click"sv) && !isToggle(*node);
+            // A radio button is selected instead.
+            offered = Accepts("click"sv) && !isToggle(*node) && !(_role == "radio" && selection(*node));
             break;
         case PatternInterface::Toggle:
             offered = isToggle(*node);
             break;
         case PatternInterface::SelectionItem:
             // Without this field nobody knows, and a screen reader would say "not selected".
-            offered = node->selected.has_value();
+            offered = selection(*node).has_value();
             break;
         case PatternInterface::Selection:
-            offered = isAnyOf(_role, { "listbox"sv, "tablist"sv, "tree"sv, "grid"sv });
+            offered = isAnyOf(_role, { "listbox"sv, "tablist"sv, "tree"sv, "grid"sv, "radiogroup"sv });
             break;
         case PatternInterface::ExpandCollapse:
             offered = node->expanded.has_value();
@@ -730,9 +748,10 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     }
 
     // In a list, moving the program's focus to an item is what selects it. A click would choose it.
+    // A click is what checks a radio button, and the focus can be on one that isn't checked.
     void SemanticNodeAutomationPeer::Select() const
     {
-        Act("focus"sv);
+        Act(_role == "radio" ? "click"sv : "focus"sv);
     }
 
     void SemanticNodeAutomationPeer::AddToSelection() const
@@ -754,7 +773,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     bool SemanticNodeAutomationPeer::IsSelected() const
     {
         const auto node = Current();
-        return node && node->selected.value_or(false);
+        return node && selection(*node).value_or(false);
     }
 
     XamlProvider SemanticNodeAutomationPeer::SelectionContainer() const
@@ -763,7 +782,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             for (auto parent = terminal->SemanticParent(_id); parent; parent = terminal->SemanticParent(parent->_id))
             {
-                if (parent->GetPatternCore(PatternInterface::Selection))
+                // Radio buttons only belong to a radio group, and nothing else does.
+                if ((_role == "radio") == (parent->_role == "radiogroup") && parent->GetPatternCore(PatternInterface::Selection))
                 {
                     return parent->Provider();
                 }
@@ -790,7 +810,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                 {
                     continue;
                 }
-                if (child->IsSelected())
+                if ((child->_role == "radio") == (_role == "radiogroup") && child->IsSelected())
                 {
                     selected.emplace_back(child->Provider());
                 }

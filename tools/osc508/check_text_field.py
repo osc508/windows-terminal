@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Checks what UI Automation says about text fields, such as whether one takes several lines, and about switches.
+"""Checks what UI Automation says about text fields, such as whether one takes several lines, and about switches and radio
+buttons.
 
     pip install comtypes
     python check_text_field.py path/to/WindowsTerminal.exe
@@ -66,6 +67,22 @@ def toggle(id):
             state.CurrentToggleState == U.ToggleState_On)
 
 
+def radio(id):
+    """Name, whether it's a radio button, whether it's selected, what it belongs to, and which wrong patterns it has."""
+    e = node(id)
+    item = e.GetCurrentPattern(U.UIA_SelectionItemPatternId).QueryInterface(U.IUIAutomationSelectionItemPattern)
+    wrong = [name for name, pattern in (("toggle", U.UIA_TogglePatternId), ("invoke", U.UIA_InvokePatternId)) if e.GetCurrentPattern(pattern)]
+    return (e.CurrentName, e.CurrentControlType == U.UIA_RadioButtonControlTypeId, bool(item.CurrentIsSelected),
+            item.CurrentSelectionContainer.CurrentName, wrong)
+
+
+def selected(id):
+    """The names of what's selected in it."""
+    pattern = node(id).GetCurrentPattern(U.UIA_SelectionPatternId).QueryInterface(U.IUIAutomationSelectionPattern)
+    items = pattern.GetCurrentSelection()
+    return [items.GetElement(i).CurrentName for i in range(items.Length)]
+
+
 def press(vk):
     ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
     ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
@@ -103,6 +120,9 @@ try:
     check("a switch that's on says that it's a switch", toggle(7), ("Line numbers", True, "toggle switch", True))
     check("and so does one that's off", toggle(8), ("Word wrap", True, "toggle switch", False))
     check("a toggle button doesn't", toggle(9), ("Bold", True, "button", True))
+    check("a radio button that isn't checked can be selected, not toggled", radio(11), ("Light", True, False, "Theme", []))
+    check("one that's checked is selected", radio(12), ("Dark", True, True, "Theme", []))
+    check("and is what its group has selected", selected(10), ["Dark"])
 finally:
     proc.kill()
     proc.wait()

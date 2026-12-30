@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A tiny OSC 508 program with one text field of each kind, and buttons and switches. Run it with console.py on Windows. q ends it."""
+"""A tiny OSC 508 program with one text field of each kind, and buttons, switches and radio buttons. Run it with console.py on Windows. q ends it."""
 import base64
 import json
 import os
@@ -23,9 +23,14 @@ fields = [
     {"id": 7, "role": "switch", "label": "Line numbers", "checked": True},
     {"id": 8, "role": "switch", "label": "Word wrap", "checked": False},
     {"id": 9, "role": "button", "label": "Bold", "pressed": True},
+    {"id": 10, "role": "radiogroup", "label": "Theme", "children": [11, 12]},
+]
+radios = [
+    {"id": 11, "role": "radio", "label": "Light", "checked": False, "actions": ["click"]},
+    {"id": 12, "role": "radio", "label": "Dark", "checked": True, "actions": ["click"]},
 ]
 tree = {"full": True, "seq": 1, "root": 1, "focus": 2, "name": "Text fields",
-        "nodes": [{"id": 1, "role": "group", "children": [f["id"] for f in fields]}, *fields]}
+        "nodes": [{"id": 1, "role": "group", "children": [f["id"] for f in fields]}, *fields, *radios]}
 
 
 def out(text):
