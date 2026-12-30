@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A tiny OSC 508 program with one text field of each kind, and buttons, switches, radio buttons and paragraphs. Run it with console.py on Windows. q ends it."""
+"""A tiny OSC 508 program with one text field of each kind, and buttons, switches, radio buttons and paragraphs. Run it with console.py on Windows. i finds an error in the first field, and q ends it."""
 import base64
 import json
 import os
@@ -59,6 +59,11 @@ def out(text):
     os.write(1, text.encode())
 
 
+def send():
+    payload = base64.b64encode(json.dumps(tree).encode()).decode().rstrip("=")
+    out(f"\x1b]508;t=update:f=1{key};{payload}\x1b\\")
+
+
 out("\x1b[?1049h\x1b[?2508h")
 try:
     while True:
@@ -69,10 +74,14 @@ try:
             if numbers[0] == "1" and len(numbers) >= 9:  # the capabilities, which end with the session's key
                 key = ":k=" + ".".join(numbers[6:9])
             elif numbers[0] == "2":  # the terminal asks for the whole tree
-                payload = base64.b64encode(json.dumps(tree).encode()).decode().rstrip("=")
-                out(f"\x1b]508;t=update:f=1{key};{payload}\x1b\\")
-        if b"q" in re.sub(rb"\x1b\[[?\d;$]*[a-zA-Z]", b"", data):
+                send()
+        keys = re.sub(rb"\x1b\][^\x1b]*\x1b\\|\x1b\[[?\d;$]*[a-zA-Z]", b"", data)
+        if b"q" in keys:
             break
+        if b"i" in keys:
+            fields[0].update(invalid=True, description="Enter a summary")
+            tree["seq"] += 1
+            send()
 finally:
     out("\x1b[?2508l\x1b[?1049l")
     termios.tcsetattr(fd, termios.TCSADRAIN, saved)

@@ -348,13 +348,20 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                 RaisePropertyChangedEvent(property, box_value(a), box_value(b));
             }
         };
-        // The description can be another node's text, so it can change when this node doesn't.
+        // The description can be another node's text, so it can change when this node doesn't. It isn't the full
+        // description as well, because JAWS reads the whole field again whenever that changes.
         changed(AutomationElementIdentifiers::HelpTextProperty(), to_hstring(descriptionOf(before, *was)), to_hstring(descriptionOf(now, *is)));
         if (was == is)
         {
             return;
         }
         changed(AutomationElementIdentifiers::IsEnabledProperty(), !was->disabled, !is->disabled);
+        changed(AutomationElementIdentifiers::IsDataValidForFormProperty(), !was->invalid, !is->invalid);
+        // NVDA doesn't listen for that. It reads all of the states again when it's told about this one.
+        if (was->invalid != is->invalid && was->disabled == is->disabled)
+        {
+            RaisePropertyChangedEvent(AutomationElementIdentifiers::IsEnabledProperty(), box_value(!is->disabled), box_value(!is->disabled));
+        }
         // Not for a spin button's number, because Narrator would say it twice, for this and for RangeValue.
         if (was->value && is->value)
         {

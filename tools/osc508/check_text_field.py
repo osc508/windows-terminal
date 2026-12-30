@@ -22,7 +22,9 @@ from comtypes.gen import UIAutomationClient as U  # noqa: E402
 
 uia = comtypes.client.CreateObject(U.CUIAutomation8, interface=U.IUIAutomation5)
 here = pathlib.Path(__file__).resolve().parent
+KINDS = {U.UIA_IsDataValidForFormPropertyId: "valid", U.UIA_IsEnabledPropertyId: "enabled"}
 failures = 0
+events = []  # the element's name, which property changed, and what it is now
 
 
 def check(what, got, wanted):
@@ -100,6 +102,27 @@ def text(id):
     return (e.CurrentName, e.CurrentControlType == U.UIA_TextControlTypeId)
 
 
+def valid(id):
+    """Whether what's in it is valid, and its help text."""
+    e = node(id)
+    return (bool(e.CurrentIsDataValidForForm), e.CurrentHelpText)
+
+
+class Events(comtypes.COMObject):
+    _com_interfaces_ = [U.IUIAutomationPropertyChangedEventHandler]
+
+    def HandlePropertyChangedEvent(self, sender, prop, new):
+        value = getattr(new, "value", new)
+        if value is not None:  # some changes also come with an empty event
+            events.append((sender.CurrentName, KINDS[prop], value if isinstance(value, str) else bool(value)))
+
+
+def changes(kind):
+    """What changed, without repeats. UI Automation can give a client the same event twice when it was only sent once:
+    a small window without XAML, which sent each of its events once, had all of them arrive twice too."""
+    return sorted({(name, value) for name, which, value in events if which == kind})
+
+
 def press(vk):
     ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
     ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
@@ -153,7 +176,18 @@ try:
     check("a list item has what's in its paragraph", inside(30), [32, 33])
     check("and so does a cell", inside(41), [43, 44])
     check("a live paragraph's text is still there", text(50), ("Synced", True))
+    check("what's in a field is valid until the program says it isn't", valid(2), (True, ""))
+    handler = Events()
+    uia.AddPropertyChangedEventHandlerNativeArray(window, U.TreeScope_Subtree, None, handler, (ctypes.c_int * len(KINDS))(*KINDS), len(KINDS))
+    time.sleep(1)
+    press(ord("I"))
+    until(lambda: changes("valid"))
+    time.sleep(1)
+    check("then it isn't, and the help text says why", valid(2), (False, "Enter a summary"))
+    check("and it says that it changed, while it has the focus", changes("valid"), [("Summary", False)])
+    check("and that it's enabled, which it was already, for NVDA", changes("enabled"), [("Summary", True)])
 finally:
+    uia.RemoveAllEventHandlers()
     proc.kill()
     proc.wait()
 
