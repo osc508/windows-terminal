@@ -365,17 +365,26 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         }
         const auto wasSelected = selection(*was).value_or(false);
         const auto isSelected = selection(*is).value_or(false);
-        if (wasSelected != isSelected)
+        // A radio button that's no longer checked waits for RaiseUnchecked.
+        if (wasSelected != isSelected && (isSelected || _role != "radio"))
         {
             changed(SelectionItemPatternIdentifiers::IsSelectedProperty(), wasSelected, isSelected);
             if (isSelected)
             {
                 RaiseAutomationEvent(AutomationEvents::SelectionItemPatternOnElementSelected);
             }
-            else if (_role == "radio")
-            {
-                RaiseAutomationEvent(AutomationEvents::SelectionItemPatternOnElementRemovedFromSelection);
-            }
+        }
+    }
+
+    // Call this once the focus has moved. Narrator says "non-selected" if it still has the focus.
+    void SemanticNodeAutomationPeer::RaiseUnchecked(const Tree& before, const Tree& now)
+    {
+        const auto was = before.get(_id);
+        const auto is = now.get(_id);
+        if (_role == "radio" && was && is && selection(*was).value_or(false) && !selection(*is).value_or(false))
+        {
+            RaisePropertyChangedEvent(SelectionItemPatternIdentifiers::IsSelectedProperty(), box_value(true), box_value(false));
+            RaiseAutomationEvent(AutomationEvents::SelectionItemPatternOnElementRemovedFromSelection);
         }
     }
 

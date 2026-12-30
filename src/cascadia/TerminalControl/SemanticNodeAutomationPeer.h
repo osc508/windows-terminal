@@ -37,6 +37,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple Provider() const;
         // Tells listeners what's different from the last refresh, except for the name.
         void RaiseChanges(const Tree& before, const Tree& now);
+        void RaiseUnchecked(const Tree& before, const Tree& now);
         void RaiseNameChange(const std::string& before, const std::string& now);
 
         static std::optional<std::string> NameOf(const Tree& tree, const Node& node);

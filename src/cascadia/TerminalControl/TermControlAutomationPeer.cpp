@@ -743,6 +743,13 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                 }
             }
             _updateSemanticFocus(control->_focused ? focus : 0);
+            if (updated)
+            {
+                for (const auto& [id, peer] : _semanticNodes)
+                {
+                    peer->RaiseUnchecked(*before.tree, *tree);
+                }
+            }
 
             // Names come after the focus, so that a screen reader doesn't say the new name of something
             // that the user has just left. It does say that of what has the focus, but not all of fifty.
