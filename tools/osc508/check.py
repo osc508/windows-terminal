@@ -182,6 +182,8 @@ try:
     check(bool(node(11)) and bool(node(13)), "and keeps beta and delta")
     (out / "tree-filtered.txt").write_text("\n".join(tree(terminal)), encoding="utf-8")
 
+    # It can arrive after everything above, and would look like a second one below.
+    check(heard("notification Picked gamma"), "the announcement for gamma arrives too")
     seen = len(events)
     press(ord("Q"))
     check(until(lambda: not node(1)), "the tree goes when the program ends")
