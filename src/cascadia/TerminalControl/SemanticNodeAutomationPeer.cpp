@@ -103,8 +103,23 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         return it == types.end() ? AutomationControlType::Group : it->second;
     }
 
+    // Whether it's a paragraph that only holds others together, such as a sentence with a link in it.
+    static bool isParagraphOfNodes(const Node& node)
+    {
+        const auto isEmpty = [](const std::optional<std::string>& text) { return !text || text->empty(); };
+        return node.role == "paragraph" && !node.children.empty() && isEmpty(node.label) && isEmpty(node.value) && node.labelled_by.empty();
+    }
+
     static AutomationControlType controlType(const Node& node)
     {
+        // Text elements inside another one were skipped by Narrator, which only read the links between them.
+        // So a paragraph of nodes is a group, as in Chromium. It has no name, so IsControlElementCore leaves
+        // it out, and its children are read as if they were next to what's around it. A paragraph with words
+        // of its own is still text. As a group, its name could be said whenever the focus comes into it.
+        if (isParagraphOfNodes(node))
+        {
+            return AutomationControlType::Group;
+        }
         // A combo box that takes typing is an edit control, as the one inside a native combo box is. NVDA
         // doesn't echo what's typed in anything else.
         return node.role == "combobox" && node.is_text_field() ? AutomationControlType::Edit : controlType(node.role);

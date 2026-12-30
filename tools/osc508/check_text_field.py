@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Checks what UI Automation says about text fields, such as whether one takes several lines, and about switches and radio
-buttons.
+"""Checks what UI Automation says about text fields, such as whether one takes several lines, and about switches, radio
+buttons and paragraphs.
 
     pip install comtypes
     python check_text_field.py path/to/WindowsTerminal.exe
@@ -83,6 +83,23 @@ def selected(id):
     return [items.GetElement(i).CurrentName for i in range(items.Length)]
 
 
+def inside(id, view="Control"):
+    """The ids of what a screen reader finds directly inside it, going from one to the next."""
+    walker = getattr(uia, f"{view}ViewWalker")
+    ids = []
+    child = walker.GetFirstChildElement(node(id))
+    while child:
+        ids.append(int(child.CurrentAutomationId.removeprefix("osc508-")))
+        child = walker.GetNextSiblingElement(child)
+    return ids
+
+
+def text(id):
+    """Name, and whether it's text."""
+    e = node(id)
+    return (e.CurrentName, e.CurrentControlType == U.UIA_TextControlTypeId)
+
+
 def press(vk):
     ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
     ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
@@ -123,6 +140,19 @@ try:
     check("a radio button that isn't checked can be selected, not toggled", radio(11), ("Light", True, False, "Theme", []))
     check("one that's checked is selected", radio(12), ("Dark", True, True, "Theme", []))
     check("and is what its group has selected", selected(10), ["Dark"])
+    # node() looks in the control view, which is the one that screen readers use.
+    check("a paragraph that only holds others together is left out", node(13), None)
+    everything = [*range(2, 11), 20, 21, 22, 14, 15, 16, 17, 50]
+    check("and what's in it is in its place, in order", inside(1), everything)
+    check("also in the content view", inside(1, "Content"), everything)
+    check("the words before a link are text", text(20), ("You can ", True))
+    check("and so are those after it", text(22), (" in between.", True))
+    check("a paragraph with only its own words is text", text(14), ("Only text.", True))
+    check("and so is one with a label", text(15), ("Both versions stay.", True))
+    check("which still has its link", inside(15), [23])
+    check("a list item has what's in its paragraph", inside(30), [32, 33])
+    check("and so does a cell", inside(41), [43, 44])
+    check("a live paragraph's text is still there", text(50), ("Synced", True))
 finally:
     proc.kill()
     proc.wait()
