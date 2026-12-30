@@ -177,4 +177,27 @@ namespace Microsoft::Console::Osc508
         }
     };
 
+    /* How long what a program has to say waits after the focus has moved, because
+     * a screen reader would cut it off to say what has the focus now. When the
+     * focus leaves a menu, JAWS only starts on that after 250 to 300 ms. */
+    struct FocusGap
+    {
+        static constexpr uint64_t k_gap = 150;
+        static constexpr uint64_t k_gap_after_menu = 500;
+
+        uint64_t until = 0;
+
+        /* An earlier wait still holds when the focus moves on during it. */
+        void moved(uint64_t now, bool leaves_menu) noexcept
+        {
+            until = std::max(until, now + (leaves_menu ? k_gap_after_menu : k_gap));
+        }
+
+        /* How long to wait, in milliseconds. */
+        uint64_t wait(uint64_t now) const noexcept
+        {
+            return until > now ? until - now : 0;
+        }
+    };
+
 } // namespace Microsoft::Console::Osc508

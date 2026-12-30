@@ -739,7 +739,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             {
                 if (const auto was = before.tree->get(focus); was && was->checked != tree->get(focus)->checked)
                 {
-                    _semanticQuietUntil = GetTickCount64() + 150;
+                    _semanticQuietUntil = std::max(_semanticQuietUntil, GetTickCount64() + 150);
                 }
             }
             _updateSemanticFocus(control->_focused ? focus : 0);
@@ -870,8 +870,14 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             return;
         }
+        const auto leavesMenu = _semanticFocusPeer && _semanticFocusPeer->IsMenuItem() && !(peer && peer->IsMenuItem());
         _semanticFocusPeer = peer;
-        _semanticFocusAt = GetTickCount64();
+        _semanticFocusGap.moved(GetTickCount64(), leavesMenu);
+        if (leavesMenu)
+        {
+            // Live regions are looked at again after the wait, so only what they say by then is said.
+            _semanticQuietUntil = std::max(_semanticQuietUntil, _semanticFocusGap.until);
+        }
         if (peer)
         {
             const auto& tree = *_semanticTree.tree;
@@ -973,11 +979,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
         // Everything goes in one notification, and not right after another. Of several at the same moment, UI
         // Automation only passes on the first to clients that have it coalesce events, as NVDA does.
-        // What comes along with a new focus is held back too, or the new focus would cut it off.
-        static constexpr uint64_t gapAfterFocus = 150;
+        // What comes along with a new focus is held back too.
         const auto now = GetTickCount64();
-        const auto sinceFocus = now - _semanticFocusAt;
-        if (const auto wait = std::max(_semanticNewsPace.wait(now, now), sinceFocus < gapAfterFocus ? gapAfterFocus - sinceFocus : 0))
+        if (const auto wait = std::max(_semanticNewsPace.wait(now, now), _semanticFocusGap.wait(now)))
         {
             _semanticSayIn = _semanticSayIn ? std::min(_semanticSayIn, wait) : wait;
             return;

@@ -242,6 +242,15 @@ int main()
     expect("the next waits", pace.wait(5020, 4900) == 980);
     expect("unless a key was pressed", pace.wait(5200, 5150) == 0);
 
+    auto gap = FocusGap{};
+    expect("no wait before the focus moves", gap.wait(5000) == 0);
+    gap.moved(5000, false);
+    expect("a short wait after it moves", gap.wait(5000) == FocusGap::k_gap && gap.wait(5000 + FocusGap::k_gap) == 0);
+    gap.moved(6000, true);
+    expect("a longer one after it leaves a menu", gap.wait(6000) == FocusGap::k_gap_after_menu && FocusGap::k_gap_after_menu > FocusGap::k_gap);
+    gap.moved(6010, false);
+    expect("which another move doesn't shorten", gap.wait(6010) == FocusGap::k_gap_after_menu - 10);
+
     std::printf("%d failed\n", failures);
     return failures ? 1 : 0;
 }

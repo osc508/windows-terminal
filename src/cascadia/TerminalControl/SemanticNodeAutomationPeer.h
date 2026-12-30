@@ -34,6 +34,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
         // Whether the peer still does for the node. What an element is can't change, so if not it needs a new one.
         bool Fits(const Node& node) const;
+        bool IsMenuItem() const noexcept { return _type == Windows::UI::Xaml::Automation::Peers::AutomationControlType::MenuItem; }
         Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple Provider() const;
         // Tells listeners what's different from the last refresh, except for the name.
         void RaiseChanges(const Tree& before, const Tree& now);
