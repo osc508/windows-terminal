@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Checks what UI Automation says about text fields, such as whether one takes several lines.
+
+    pip install comtypes
+    python check_text_field.py path/to/WindowsTerminal.exe
+
+It starts Windows Terminal with text_field.py. It needs a desktop, and takes the keyboard focus.
+"""
+import ctypes
+import pathlib
+import subprocess
+import sys
+import time
+
+sys.coinit_flags = 0
+import comtypes  # noqa: E402
+import comtypes.client  # noqa: E402
+
+comtypes.client.GetModule("UIAutomationCore.dll")
+from comtypes.gen import UIAutomationClient as U  # noqa: E402
+
+uia = comtypes.client.CreateObject(U.CUIAutomation8, interface=U.IUIAutomation5)
+here = pathlib.Path(__file__).resolve().parent
+failures = 0
+
+
+def check(what, got, wanted):
+    global failures
+    failures += got != wanted
+    print(f"ok    {what}" if got == wanted else f"FAIL  {what}: {got!r}, not {wanted!r}", flush=True)
+
+
+def until(get, seconds=10):
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            result = get()
+        except comtypes.COMError:
+            result = None
+        if result or time.monotonic() > end:
+            return result
+        time.sleep(0.1)
+
+
+def find(prop, value, root):
+    return root.FindFirst(U.TreeScope_Descendants, uia.CreatePropertyCondition(prop, value)) or None
+
+
+def node(id):
+    return find(U.UIA_AutomationIdPropertyId, f"osc508-{id}", window)
+
+
+def field(id):
+    """Name, whether it's an edit control, the words for its type, help text, enabled, read-only, value."""
+    e = node(id)
+    value = e.GetCurrentPattern(U.UIA_ValuePatternId).QueryInterface(U.IUIAutomationValuePattern)
+    return (e.CurrentName, e.CurrentControlType == U.UIA_EditControlTypeId, e.CurrentLocalizedControlType, e.CurrentHelpText,
+            bool(e.CurrentIsEnabled), bool(value.CurrentIsReadOnly), value.CurrentValue)
+
+
+def press(vk):
+    ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
+    ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
+
+
+def opened():
+    """Windows Terminal with the program in it, once the program's tree is there. Kill it afterwards."""
+    global window
+    proc = subprocess.Popen([str(exe), sys.executable, str(here / "console.py"), str(here / "text_field.py")])
+    try:
+        ours = uia.CreateAndCondition(uia.CreatePropertyCondition(U.UIA_ProcessIdPropertyId, proc.pid),
+                                      uia.CreatePropertyCondition(U.UIA_ClassNamePropertyId, "CASCADIA_HOSTING_WINDOW_CLASS"))
+        window = until(lambda: uia.GetRootElement().FindFirst(U.TreeScope_Children, ours) or None, 60)
+        if not window:
+            raise SystemExit("Windows Terminal didn't open")
+        press(0xFF)  # Windows only lets a program that had the last input change the foreground window
+        ctypes.windll.user32.SetForegroundWindow(window.CurrentNativeWindowHandle)
+        until(lambda: find(U.UIA_ClassNamePropertyId, "TermControl", window), 30).SetFocus()
+        if not until(lambda: node(6), 20):
+            raise SystemExit("the program's tree didn't arrive")
+        return proc
+    except BaseException:
+        proc.kill()
+        raise
+
+
+exe = pathlib.Path(sys.argv[1]).resolve()
+proc = opened()
+try:
+    check("a field with one line is as before", field(2), ("Summary", True, "edit", "", True, False, ""))
+    check("one with several says so", field(3), ("Description", True, "multi-line edit", "Optional", True, False, ""))
+    check("also when it's read-only", field(4), ("Log", True, "multi-line edit", "", True, True, "a\nb"))
+    check("or disabled", field(5), ("Notes", True, "multi-line edit", "", False, False, "c\nd"))
+    check("a button doesn't", node(6).CurrentLocalizedControlType, "button")
+finally:
+    proc.kill()
+    proc.wait()
+
+# In a language without a translation, it keeps the word that XAML has. The language is a setting, and only a
+# portable copy has its settings beside it. Anyone else's stay as they are.
+if (exe.parent / ".portable").exists():
+    settings = exe.parent / "settings" / "settings.json"
+    before = settings.read_bytes() if settings.exists() else None
+    settings.parent.mkdir(exist_ok=True)
+    settings.write_text('{ "language": "de-DE" }', encoding="utf-8")
+    try:
+        proc = opened()
+        try:
+            check("the terminal is in German", find(U.UIA_ClassNamePropertyId, "TermControl", window).CurrentLocalizedControlType, "Terminal")
+            check("where a field with several lines has the usual word", node(3).CurrentLocalizedControlType, node(2).CurrentLocalizedControlType)
+        finally:
+            proc.kill()
+            proc.wait()
+    finally:
+        settings.unlink(missing_ok=True) if before is None else settings.write_bytes(before)
+else:
+    print("skip  other languages, because this isn't a portable copy")
+print(f"{failures} failed")
+sys.exit(1 if failures else 0)

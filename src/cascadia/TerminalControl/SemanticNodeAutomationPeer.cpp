@@ -9,6 +9,7 @@
 #include "../../types/inc/CodepointWidthDetector.hpp"
 
 #include <UIAutomationCoreApi.h> // UIA_E_NOTSUPPORTED
+#include <winrt/Windows.ApplicationModel.Resources.Core.h>
 
 using namespace winrt::Windows::Foundation;
 using namespace winrt::Windows::UI::Xaml::Automation;
@@ -112,6 +113,28 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     static bool isAnyOf(const std::string_view role, const std::initializer_list<std::string_view> roles)
     {
         return std::ranges::find(roles, role) != roles.end();
+    }
+
+    // Whether the terminal's own words are in English. The same as in CommandPaletteItems.h.
+    static bool isEnglish()
+    {
+        static const auto english = [] {
+            try
+            {
+                const auto context{ winrt::Windows::ApplicationModel::Resources::Core::ResourceContext::GetForViewIndependentUse() };
+                const auto qualifiers{ context.QualifierValues() };
+                if (const auto language{ qualifiers.TryLookup(L"language") })
+                {
+                    return til::starts_with_insensitive_ascii(*language, L"en-");
+                }
+            }
+            catch (...)
+            {
+                LOG_CAUGHT_EXCEPTION();
+            }
+            return false;
+        }();
+        return english;
     }
 
     static bool isToggle(const Node& node)
@@ -522,6 +545,19 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             return to_hstring(text);
         }
         return node->value.value_or("").empty() ? to_hstring(node->placeholder.value_or("")) : hstring{};
+    }
+
+    // UI Automation has no property for a field that takes several lines. Browsers say it in AriaProperties,
+    // which XAML can't give, and a document would be edited differently. Everything else keeps XAML's words.
+    // So do other languages, which would lose their own word for a text field to English ones.
+    hstring SemanticNodeAutomationPeer::GetLocalizedControlTypeCore() const
+    {
+        const auto node = Current();
+        if (node && node->multiline && _type == AutomationControlType::Edit && isEnglish())
+        {
+            return RS_(L"MultilineTextField_ControlType");
+        }
+        return AutomationPeerT::GetLocalizedControlTypeCore();
     }
 
     int32_t SemanticNodeAutomationPeer::GetPositionInSetCore() const

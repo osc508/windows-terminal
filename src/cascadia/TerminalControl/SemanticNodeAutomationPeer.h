@@ -54,6 +54,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         hstring GetClassNameCore() const;
         hstring GetNameCore() const;
         hstring GetHelpTextCore() const;
+        hstring GetLocalizedControlTypeCore() const;
         int32_t GetPositionInSetCore() const;
         int32_t GetSizeOfSetCore() const;
         int32_t GetLevelCore() const;
