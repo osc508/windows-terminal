@@ -173,6 +173,34 @@
     <value>toggle switch</value>
     <comment>The type of a control that turns something on or off, in the tree a program sends to screen readers. Lowercase, and the words that Windows uses for its own switches. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
   </data>
+  <data name="Region_ControlType" xml:space="preserve">
+    <value>region</value>
+    <comment>The type of an element that is a named part of the screen, in the tree a program sends to screen readers. Lowercase, and the word that browsers use. Also says what kind of landmark it is, in every language. As a type it's only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="Alert_ControlType" xml:space="preserve">
+    <value>alert</value>
+    <comment>The type of an element that is an important message, in the tree a program sends to screen readers. Lowercase, and the word that browsers use. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="Log_ControlType" xml:space="preserve">
+    <value>log</value>
+    <comment>The type of an element that is a list of what has happened, with the newest last, in the tree a program sends to screen readers. Lowercase, and the word that browsers use. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="Timer_ControlType" xml:space="preserve">
+    <value>timer</value>
+    <comment>The type of an element that is a time that counts up or down, in the tree a program sends to screen readers. Lowercase, and the word that browsers use. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="Note_ControlType" xml:space="preserve">
+    <value>note</value>
+    <comment>The type of an element that is a remark beside the main text, in the tree a program sends to screen readers. Lowercase, and the word that browsers use. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="Figure_ControlType" xml:space="preserve">
+    <value>figure</value>
+    <comment>The type of an element that is a picture or diagram, with what belongs to it, in the tree a program sends to screen readers. Lowercase, and the word that browsers use. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="Code_ControlType" xml:space="preserve">
+    <value>code</value>
+    <comment>The type of an element that is a piece of computer code, in the tree a program sends to screen readers. Lowercase, and the word that browsers use. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
   <data name="SearchBox_Close.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Close Search Box</value>
     <comment>The explanation of the search box close button used by Narrator and other screen readers.</comment>

@@ -9,6 +9,7 @@
 
 #include "TermControlAutomationPeer.h"
 #include "../../terminal/osc508/Numbers.hpp"
+#include "../../terminal/osc508/Roles.hpp"
 #include "../../terminal/osc508/Table.hpp"
 #include "../../terminal/osc508/TextUnits.hpp"
 
@@ -58,6 +59,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         hstring GetNameCore() const;
         hstring GetHelpTextCore() const;
         hstring GetLocalizedControlTypeCore() const;
+        Windows::UI::Xaml::Automation::Peers::AutomationLandmarkType GetLandmarkTypeCore() const;
+        hstring GetLocalizedLandmarkTypeCore() const;
         int32_t GetPositionInSetCore() const;
         int32_t GetSizeOfSetCore() const;
         int32_t GetLevelCore() const;
@@ -125,6 +128,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     private:
         // The table this node is, or the one it's a cell of, and that table's id. It's empty for anything else.
         std::pair<uint32_t, ::Microsoft::Console::Osc508::Table> _table() const;
+        // Which word says what it is, if its control type doesn't.
+        ::Microsoft::Console::Osc508::RoleWord _roleWord() const;
         com_array<Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple> _providers(const std::vector<uint32_t>& ids) const;
 
         winrt::weak_ref<TermControlAutomationPeer> _terminal;

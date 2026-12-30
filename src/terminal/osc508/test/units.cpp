@@ -1,10 +1,11 @@
 // Copyright (c) 2026 Henry Catalini Smith.
 // Licensed under the MIT license.
 
-/* Checks Bounds.hpp, Numbers.hpp, Table.hpp and TextUnits.hpp. Builds anywhere: c++ -std=c++20 units.cpp && ./a.out */
+/* Checks Bounds.hpp, Numbers.hpp, Roles.hpp, Table.hpp and TextUnits.hpp. Builds anywhere: c++ -std=c++20 units.cpp && ./a.out */
 
 #include "../Bounds.hpp"
 #include "../Numbers.hpp"
+#include "../Roles.hpp"
 #include "../Table.hpp"
 #include "../TextUnits.hpp"
 
@@ -271,6 +272,28 @@ int main()
     expect("unless it has words for it", value_text(number) == "7 in the morning");
     number.num.reset();
     expect("and without a number it's the words", value_text(number) == "7 in the morning" && !is_spin_button(number));
+
+    for (auto const& [role, expected] : std::vector<std::pair<char const*, RoleWord>>{
+             { "alert", RoleWord::eALERT }, { "log", RoleWord::eLOG }, { "timer", RoleWord::eTIMER }, { "note", RoleWord::eNOTE }, { "figure", RoleWord::eFIGURE }, { "code", RoleWord::eCODE }, { "group", RoleWord::eNONE }, { "status", RoleWord::eNONE }, { "text", RoleWord::eNONE } })
+        expect(role, role_word(role, true) == expected && role_word(role, false) == expected);
+    expect("a region with a name says that it's one", role_word("region", true) == RoleWord::eREGION);
+    expect("and one without is only a group", role_word("region", false) == RoleWord::eNONE);
+
+    auto clock = Node{};
+    clock.role = "timer";
+    expect("a timer without a time has nothing to read", !is_group_with_value(clock));
+    clock.value = "";
+    expect("nor does one with an empty one", !is_group_with_value(clock));
+    clock.value = "4:32";
+    expect("but the time is", is_group_with_value(clock));
+    clock.role = "group";
+    expect("a group isn't read for its value", !is_group_with_value(clock));
+
+    expect("only a log is marked as one", !is_log_by_default(clock));
+    clock.role = "log";
+    expect("which it is by default", is_log_by_default(clock));
+    clock.live = Live::eOFF;
+    expect("but not when the program says how live it is", !is_log_by_default(clock));
 
     std::printf("%d failed\n", failures);
     return failures ? 1 : 0;

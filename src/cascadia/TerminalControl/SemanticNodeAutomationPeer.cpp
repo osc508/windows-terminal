@@ -267,6 +267,13 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         }
     }
 
+    RoleWord SemanticNodeAutomationPeer::_roleWord() const
+    {
+        const auto terminal = _terminal.get();
+        const auto node = Current();
+        return node ? role_word(_role, !NameOf(*terminal->SemanticTree().tree, *node).value_or("").empty()) : RoleWord::eNONE;
+    }
+
     bool SemanticNodeAutomationPeer::IsNumberReadOnly() const
     {
         return !Accepts("set_value"sv) && !Accepts("increment"sv);
@@ -322,7 +329,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             return names;
         }
-        if (node.liveness() != Live::eOFF || isAnyOf(node.role, { "text"sv, "option"sv, "listitem"sv, "paragraph"sv, "heading"sv, "cell"sv, "gridcell"sv }))
+        if (node.liveness() != Live::eOFF || isAnyOf(node.role, { "text"sv, "option"sv, "listitem"sv, "paragraph"sv, "heading"sv, "cell"sv, "gridcell"sv }) ||
+            (node.role == "code" && !HasText(node)))
         {
             return node.value;
         }
@@ -473,7 +481,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         case PatternInterface::Value:
             // JAWS doesn't say the number of a spin button that only has RangeValue. Chromium gives it both too.
             // A value that's already the name would be said twice.
-            offered = node->is_text_field() || is_spin_button(*node) || (!HasText(*node) && node->value && (node->label || !node->labelled_by.empty()));
+            offered = node->is_text_field() || is_spin_button(*node) || (!HasText(*node) && node->value && (node->label || !node->labelled_by.empty() || is_group_with_value(*node)));
             break;
         // Screen readers get the headers of a cell from these.
         case PatternInterface::Grid:
@@ -530,7 +538,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     AutomationLiveSetting SemanticNodeAutomationPeer::GetLiveSettingCore() const
     {
         const auto node = Current();
-        const auto live = node ? node->liveness() : Live::eOFF;
+        const auto live = !node ? Live::eOFF : is_log_by_default(*node) ? Live::ePOLITE : node->liveness();
         return live == Live::eASSERTIVE ? AutomationLiveSetting::Assertive :
                live == Live::ePOLITE    ? AutomationLiveSetting::Polite :
                                           AutomationLiveSetting::Off;
@@ -606,8 +614,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     // UI Automation has no property for a field that takes several lines. Browsers say it in AriaProperties,
     // which XAML can't give, and a document would be edited differently. It has no control type for a switch
     // either, so that's a button that can be toggled, with the words that Windows uses for its own switches.
-    // Everything else keeps XAML's words. So do other languages, which would lose their own words for a text
-    // field and a button to English ones.
+    // Nor does it for the roles in Roles.hpp. Everything else keeps XAML's words. So do other languages, which
+    // would lose their own words, such as the one for a button, to English ones.
     hstring SemanticNodeAutomationPeer::GetLocalizedControlTypeCore() const
     {
         const auto node = Current();
@@ -619,7 +627,41 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             return RS_(L"Switch_ControlType");
         }
+        if (isEnglish())
+        {
+            switch (_roleWord())
+            {
+            case RoleWord::eREGION:
+                return RS_(L"Region_ControlType");
+            case RoleWord::eALERT:
+                return RS_(L"Alert_ControlType");
+            case RoleWord::eLOG:
+                return RS_(L"Log_ControlType");
+            case RoleWord::eTIMER:
+                return RS_(L"Timer_ControlType");
+            case RoleWord::eNOTE:
+                return RS_(L"Note_ControlType");
+            case RoleWord::eFIGURE:
+                return RS_(L"Figure_ControlType");
+            case RoleWord::eCODE:
+                return RS_(L"Code_ControlType");
+            default:
+                break;
+            }
+        }
         return AutomationPeerT::GetLocalizedControlTypeCore();
+    }
+
+    // A region is a place that screen readers can jump to.
+    AutomationLandmarkType SemanticNodeAutomationPeer::GetLandmarkTypeCore() const
+    {
+        return _roleWord() == RoleWord::eREGION ? AutomationLandmarkType::Custom : AutomationLandmarkType::None;
+    }
+
+    // A custom landmark needs a word for what it is, and no other language has one of its own to lose.
+    hstring SemanticNodeAutomationPeer::GetLocalizedLandmarkTypeCore() const
+    {
+        return _roleWord() == RoleWord::eREGION ? RS_(L"Region_ControlType") : hstring{};
     }
 
     int32_t SemanticNodeAutomationPeer::GetPositionInSetCore() const
@@ -654,7 +696,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     bool SemanticNodeAutomationPeer::IsControlElementCore() const
     {
         // A generic node only holds others together, unless it has something to say. So does a row.
-        return (_type != AutomationControlType::Group && _role != "row") || !GetNameCore().empty();
+        const auto node = Current();
+        return (_type != AutomationControlType::Group && _role != "row") || !GetNameCore().empty() || (node && is_group_with_value(*node));
     }
 
     bool SemanticNodeAutomationPeer::IsDataValidForFormCore() const
