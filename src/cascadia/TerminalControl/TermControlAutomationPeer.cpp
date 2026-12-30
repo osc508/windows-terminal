@@ -538,8 +538,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     }
 
     // Method Description:
-    // - Where a node is on the screen: its own bounds, or else what its children cover, or else all of
-    //   the terminal. Bounds are in cells, from the top left of the program's region.
+    // - Where a node is on the screen: its own bounds, or else what its children cover, or else the
+    //   bounds of the nearest node around it that has any, or else all of the terminal. Bounds are in
+    //   cells, from the top left of the program's region.
     Windows::Foundation::Rect TermControlAutomationPeer::SemanticBounds(const uint32_t id) const
     {
         const auto whole = GetBoundingRectangle();
@@ -556,33 +557,25 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         const auto left = whole.X + static_cast<float>(padding.Left);
         const auto top = whole.Y + static_cast<float>(padding.Top) + static_cast<float>(_semanticTree.top) * cell.Height;
 
-        std::optional<Windows::Foundation::Rect> result;
-        std::vector<uint32_t> todo{ id };
-        while (!todo.empty())
+        const auto isShown = [&](const uint32_t node) { return _semanticNodes.contains(node); };
+        const auto parentOf = [&](const uint32_t node) {
+            const auto it = _semanticParents.find(node);
+            return it == _semanticParents.end() ? 0 : it->second;
+        };
+        const auto bounds = ::Microsoft::Console::Osc508::bounds_of(*tree, id, isShown, parentOf);
+        if (!bounds)
         {
-            const auto node = tree->get(todo.back());
-            todo.pop_back();
-            if (!node || !_semanticNodes.contains(node->id))
-            {
-                continue;
-            }
-            if (!node->bounds)
-            {
-                todo.insert(todo.end(), node->children.begin(), node->children.end());
-                continue;
-            }
-            const auto col = static_cast<float>((*node->bounds)[0]);
-            const auto row = static_cast<float>((*node->bounds)[1]);
-            const auto cols = static_cast<float>((*node->bounds)[2]);
-            const auto rows = static_cast<float>((*node->bounds)[3]);
-            const auto x0 = std::clamp(left + col * cell.Width, whole.X, whole.X + whole.Width);
-            const auto y0 = std::clamp(top + row * cell.Height, whole.Y, whole.Y + whole.Height);
-            const auto x1 = std::clamp(left + (col + cols) * cell.Width, whole.X, whole.X + whole.Width);
-            const auto y1 = std::clamp(top + (row + rows) * cell.Height, whole.Y, whole.Y + whole.Height);
-            const Windows::Foundation::Rect rect{ x0, y0, x1 - x0, y1 - y0 };
-            result = result ? winrt::Windows::UI::Xaml::RectHelper::Union(*result, rect) : rect;
+            return whole;
         }
-        return result.value_or(whole);
+        const auto col = static_cast<float>((*bounds)[0]);
+        const auto row = static_cast<float>((*bounds)[1]);
+        const auto cols = static_cast<float>((*bounds)[2]);
+        const auto rows = static_cast<float>((*bounds)[3]);
+        const auto x0 = std::clamp(left + col * cell.Width, whole.X, whole.X + whole.Width);
+        const auto y0 = std::clamp(top + row * cell.Height, whole.Y, whole.Y + whole.Height);
+        const auto x1 = std::clamp(left + (col + cols) * cell.Width, whole.X, whole.X + whole.Width);
+        const auto y1 = std::clamp(top + (row + rows) * cell.Height, whole.Y, whole.Y + whole.Height);
+        return { x0, y0, x1 - x0, y1 - y0 };
     }
 
     // What a node and everything shown below it says.

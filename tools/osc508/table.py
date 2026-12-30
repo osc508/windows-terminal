@@ -3,7 +3,7 @@
 
 The first is a grid of customers with column and row headers, where the arrow keys go from cell to cell.
 The second has no headers and doesn't say where its cells are. The third is a grid that one goes through
-by row, with a name for each row. q quits.
+by row, with a name for each row, and one of its cells doesn't say where on the screen it is. q quits.
 """
 import base64
 import json
@@ -44,10 +44,11 @@ def nodes():
         {"id": 50, "role": "row", "children": [51, 52]},
         {"id": 51, "role": "cell", "label": "large", "bounds": [0, 5, 16, 1]},
         {"id": 52, "role": "cell", "label": "9 GB", "bounds": [16, 5, 16, 1]},
-        {"id": 4, "role": "grid", "label": "Processes", "rows": 8, "cols": 1, "children": [60]},
+        {"id": 4, "role": "grid", "label": "Processes", "rows": 8, "cols": 2, "children": [60]},
         {"id": 60, "role": "row", "label": "postgres", "description": "PID 917", "pos": 2, "size": 8,
-         "selected": True, "children": [61], "bounds": [0, 7, 32, 1]},
+         "selected": True, "children": [61, 62], "bounds": [0, 7, 32, 1]},
         {"id": 61, "role": "rowheader", "label": "postgres", "bounds": [0, 7, 16, 1]},
+        {"id": 62, "role": "gridcell", "label": "917"},  # only its row says where it is
     ]
     for r, customer in enumerate(CUSTOMERS):
         first = 21 + 10 * r

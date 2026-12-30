@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Henry Catalini Smith.
 // Licensed under the MIT license.
 
-/* Checks TextUnits.hpp and Table.hpp. Builds anywhere: c++ -std=c++20 units.cpp && ./a.out */
+/* Checks Bounds.hpp, Table.hpp and TextUnits.hpp. Builds anywhere: c++ -std=c++20 units.cpp && ./a.out */
 
+#include "../Bounds.hpp"
 #include "../Table.hpp"
 #include "../TextUnits.hpp"
 
@@ -47,6 +48,45 @@ static void add(Tree& tree, uint32_t id, char const* role, Ids children = {}, Pl
 static Node& edit(Tree& tree, uint32_t id)
 {
     return const_cast<Node&>(*tree.get(id));
+}
+
+static void bounds()
+{
+    using Bounds = std::optional<std::array<int, 4>>;
+    /* A row that says where it is, with a cell that doesn't and one that does, and a row that doesn't. */
+    auto grid = Tree{};
+    add(grid, 1, "grid", { 10, 20, 30 });
+    add(grid, 10, "row", { 11, 12 });
+    edit(grid, 10).bounds = { 0, 3, 40, 1 };
+    add(grid, 11, "gridcell", { 13 });
+    add(grid, 12, "gridcell");
+    edit(grid, 12).bounds = { 16, 3, 8, 1 };
+    add(grid, 13, "text");
+    add(grid, 20, "row", { 21, 22, 23 });
+    add(grid, 21, "gridcell");
+    edit(grid, 21).bounds = { 2, 5, 4, 1 };
+    add(grid, 22, "gridcell");
+    edit(grid, 22).bounds = { 10, 4, 6, 3 };
+    add(grid, 23, "gridcell");
+    edit(grid, 23).bounds = { 60, 60, 9, 9 };
+    add(grid, 30, "row", { 31 });
+    add(grid, 31, "gridcell");
+    auto const of = [&](uint32_t id) {
+        return bounds_of(grid, id, [](uint32_t node) { return node != 23; }, [&](uint32_t child) {
+            for (auto const& [parent, node] : grid.nodes)
+                if (std::ranges::find(node->children, child) != node->children.end())
+                    return parent;
+            return uint32_t{ 0 };
+        });
+    };
+    expect("a node's own bounds", of(12) == Bounds{ { 16, 3, 8, 1 } } && of(10) == Bounds{ { 0, 3, 40, 1 } });
+    expect("a cell without bounds is where its row is", of(11) == of(10));
+    expect("and so is what's in it", of(13) == of(10));
+    expect("a row without bounds is where its cells are", of(20) == Bounds{ { 2, 4, 14, 3 } });
+    expect("a grid without bounds is where its rows are", of(1) == Bounds{ { 0, 3, 40, 4 } });
+    expect("nothing says where it is", !of(30) && !of(31));
+    edit(grid, 1).bounds = { 0, 0, 80, 20 };
+    expect("the nearest node around it", of(31) == Bounds{ { 0, 0, 80, 20 } } && of(11) == of(10));
 }
 
 static void tables()
@@ -150,6 +190,7 @@ static void tables()
 
 int main()
 {
+    bounds();
     tables();
 
     auto const words = field(L"git  commit now");

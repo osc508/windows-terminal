@@ -70,6 +70,11 @@ def place(id):
             item.CurrentContainingGrid.CurrentName) if item else None
 
 
+def area(id):
+    r = node(id).CurrentBoundingRectangle
+    return (r.left, r.top, r.right, r.bottom)
+
+
 def press(vk):
     ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
     ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
@@ -120,6 +125,11 @@ try:
     row = node(60)
     check("a row with a name keeps it", (row.CurrentName, row.CurrentHelpText), ("postgres", "PID 917"))
     check("and isn't a cell", (place(60), headers(60)), (None, None))
+    left, top, right, bottom = area(60)
+    check("a cell without bounds is where its row is", area(62), (left, top, right, bottom))
+    check("a cell with bounds isn't", (area(61)[:2], area(61)[2] < right, area(61)[3]), ((left, top), True, bottom))
+    whole = terminal.CurrentBoundingRectangle
+    check("and the row isn't everywhere", right - left < whole.right - whole.left and bottom - top < whole.bottom - whole.top, True)
     # This looks in the control view, which is the one that screen readers use.
     check("a row without a name is left out", node(20), None)
     check("but its cells aren't", node(23).CurrentName, "Oslo")

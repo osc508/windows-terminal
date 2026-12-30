@@ -25,6 +25,7 @@ Author(s):
 #pragma once
 
 #include "ControlInteractivity.h"
+#include "../../terminal/osc508/Bounds.hpp"
 #include "../../terminal/osc508/TextUnits.hpp"
 #include "../types/TermControlUiaProvider.hpp"
 #include "../types/IUiaEventDispatcher.h"
