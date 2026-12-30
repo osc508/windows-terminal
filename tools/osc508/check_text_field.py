@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks what UI Automation says about text fields, such as whether one takes several lines.
+"""Checks what UI Automation says about text fields, such as whether one takes several lines, and about switches.
 
     pip install comtypes
     python check_text_field.py path/to/WindowsTerminal.exe
@@ -58,6 +58,14 @@ def field(id):
             bool(e.CurrentIsEnabled), bool(value.CurrentIsReadOnly), value.CurrentValue)
 
 
+def toggle(id):
+    """Name, whether it's a button, the words for its type, whether it's on."""
+    e = node(id)
+    state = e.GetCurrentPattern(U.UIA_TogglePatternId).QueryInterface(U.IUIAutomationTogglePattern)
+    return (e.CurrentName, e.CurrentControlType == U.UIA_ButtonControlTypeId, e.CurrentLocalizedControlType,
+            state.CurrentToggleState == U.ToggleState_On)
+
+
 def press(vk):
     ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
     ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
@@ -92,6 +100,9 @@ try:
     check("also when it's read-only", field(4), ("Log", True, "multi-line edit", "", True, True, "a\nb"))
     check("or disabled", field(5), ("Notes", True, "multi-line edit", "", False, False, "c\nd"))
     check("a button doesn't", node(6).CurrentLocalizedControlType, "button")
+    check("a switch that's on says that it's a switch", toggle(7), ("Line numbers", True, "toggle switch", True))
+    check("and so does one that's off", toggle(8), ("Word wrap", True, "toggle switch", False))
+    check("a toggle button doesn't", toggle(9), ("Bold", True, "button", True))
 finally:
     proc.kill()
     proc.wait()
@@ -108,6 +119,7 @@ if (exe.parent / ".portable").exists():
         try:
             check("the terminal is in German", find(U.UIA_ClassNamePropertyId, "TermControl", window).CurrentLocalizedControlType, "Terminal")
             check("where a field with several lines has the usual word", node(3).CurrentLocalizedControlType, node(2).CurrentLocalizedControlType)
+            check("and so does a switch", node(7).CurrentLocalizedControlType, node(6).CurrentLocalizedControlType)
         finally:
             proc.kill()
             proc.wait()

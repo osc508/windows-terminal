@@ -169,6 +169,10 @@
     <value>multi-line edit</value>
     <comment>The type of a text field that takes several lines, in the tree a program sends to screen readers. Lowercase, and like the word that Windows uses for a text field ("edit"). Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
   </data>
+  <data name="Switch_ControlType" xml:space="preserve">
+    <value>toggle switch</value>
+    <comment>The type of a control that turns something on or off, in the tree a program sends to screen readers. Lowercase, and the words that Windows uses for its own switches. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
   <data name="SearchBox_Close.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Close Search Box</value>
     <comment>The explanation of the search box close button used by Narrator and other screen readers.</comment>

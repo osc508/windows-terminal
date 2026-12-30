@@ -548,14 +548,20 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     }
 
     // UI Automation has no property for a field that takes several lines. Browsers say it in AriaProperties,
-    // which XAML can't give, and a document would be edited differently. Everything else keeps XAML's words.
-    // So do other languages, which would lose their own word for a text field to English ones.
+    // which XAML can't give, and a document would be edited differently. It has no control type for a switch
+    // either, so that's a button that can be toggled, with the words that Windows uses for its own switches.
+    // Everything else keeps XAML's words. So do other languages, which would lose their own words for a text
+    // field and a button to English ones.
     hstring SemanticNodeAutomationPeer::GetLocalizedControlTypeCore() const
     {
         const auto node = Current();
         if (node && node->multiline && _type == AutomationControlType::Edit && isEnglish())
         {
             return RS_(L"MultilineTextField_ControlType");
+        }
+        if (node && node->role == "switch" && isEnglish())
+        {
+            return RS_(L"Switch_ControlType");
         }
         return AutomationPeerT::GetLocalizedControlTypeCore();
     }
