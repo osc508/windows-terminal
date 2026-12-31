@@ -370,4 +370,12 @@
     <value>over 999</value>
     <comment>Will be read out by a screen reader when a search returns over 999 search results.</comment>
   </data>
+  <data name="CaretOnSpace" xml:space="preserve">
+    <value>space</value>
+    <comment>Read out by a screen reader when a key moves the caret in a text field to a space character.</comment>
+  </data>
+  <data name="CaretOnBlank" xml:space="preserve">
+    <value>blank</value>
+    <comment>Read out by a screen reader when a key moves the caret in a text field to a line with nothing in it.</comment>
+  </data>
 </root>

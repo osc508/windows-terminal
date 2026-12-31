@@ -26,6 +26,7 @@ Author(s):
 
 #include "ControlInteractivity.h"
 #include "../../terminal/osc508/Bounds.hpp"
+#include "../../terminal/osc508/Moves.hpp"
 #include "../../terminal/osc508/TextUnits.hpp"
 #include "../types/TermControlUiaProvider.hpp"
 #include "../types/IUiaEventDispatcher.h"
@@ -127,6 +128,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         bool _missScreenText() noexcept;
         bool _maySay(::Microsoft::Console::Osc508::Pace& pace);
         void _announceNews();
+        std::string _takeMove(const ::Microsoft::Console::Osc508::Tree* before);
 
         ::Microsoft::Terminal::Core::Terminal::SemanticTree _semanticTree;
         std::unordered_map<uint32_t, winrt::com_ptr<SemanticNodeAutomationPeer>> _semanticNodes; // the ones that are shown
@@ -146,6 +148,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         uint64_t _semanticKeyAt = 0; // when the user last pressed a key
         uint64_t _semanticQuietUntil = 0; // until when only alerts are announced
         bool _semanticKeyMoves = false; // whether that key moves through a list
+        ::Microsoft::Console::Osc508::MoveWatch _semanticMoves; // of the caret in the field with the focus
         uint64_t _semanticSayIn = 0; // milliseconds until something that had to wait can be said, or 0
         // While a program's tree replaces the screen, the terminal's own text isn't exposed. Read on any thread.
         std::atomic<bool> _semanticTreeReplaces{ false };

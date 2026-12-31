@@ -48,6 +48,10 @@ jobs:
           cl /nologo /std:c++20 /EHsc /utf-8 /W4 /WX src/terminal/osc508/test/units.cpp /Fe:units.exe
           if ($LASTEXITCODE) { exit 1 }
           ./units.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /std:c++20 /EHsc /utf-8 /W4 /WX src/terminal/osc508/test/moves.cpp /Fe:moves.exe
+          if ($LASTEXITCODE) { exit 1 }
+          ./moves.exe
 
   build:
     runs-on: windows-2025-vs2026

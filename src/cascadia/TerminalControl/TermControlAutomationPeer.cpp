@@ -79,10 +79,53 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         owner->_coreSemanticTreeChanged(nullptr, nullptr);
     };
 
+    // What a screen reader makes of a key, or nothing for one that does nothing by itself.
+    static std::optional<::Microsoft::Console::Osc508::KeyKind> keyKind(const WORD vkey) noexcept
+    {
+        using ::Microsoft::Console::Osc508::KeyKind;
+        switch (vkey)
+        {
+        case VK_SHIFT:
+        case VK_LSHIFT:
+        case VK_RSHIFT:
+        case VK_CONTROL:
+        case VK_LCONTROL:
+        case VK_RCONTROL:
+        case VK_MENU:
+        case VK_LMENU:
+        case VK_RMENU:
+        case VK_LWIN:
+        case VK_RWIN:
+        case VK_CAPITAL:
+            return std::nullopt;
+        case VK_UP:
+        case VK_DOWN:
+        case VK_LEFT:
+        case VK_RIGHT:
+        case VK_PRIOR:
+        case VK_NEXT:
+        case VK_HOME:
+        case VK_END:
+        case VK_ESCAPE: // The caret can go back a character as this ends a mode.
+            return KeyKind::eMOVES;
+        case VK_RETURN:
+        case VK_BACK:
+        case VK_DELETE:
+        case VK_TAB:
+            return KeyKind::eEDITS;
+        default:
+            return KeyKind::eOTHER;
+        }
+    }
+
     void TermControlAutomationPeer::RecordKeyEvent(const WORD vkey)
     {
         _semanticKeyAt = GetTickCount64();
         _semanticKeyMoves = vkey == VK_UP || vkey == VK_DOWN || vkey == VK_PRIOR || vkey == VK_NEXT;
+        if (const auto key = keyKind(vkey))
+        {
+            _semanticMoves.key(*key, _semanticKeyAt);
+        }
         if (const auto charCode{ MapVirtualKey(vkey, MAPVK_VK_TO_CHAR) })
         {
             if (const auto keyEventChar{ gsl::narrow_cast<wchar_t>(charCode) }; IsReadable({ &keyEventChar, 1 }))
@@ -715,6 +758,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             _semanticLive.clear();
             _semanticActive.reset();
+            _semanticMoves.clear();
             _updateSemanticFocus(0);
         }
         else
@@ -742,7 +786,16 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                     _semanticQuietUntil = std::max(_semanticQuietUntil, GetTickCount64() + 150);
                 }
             }
+            const auto focusBefore = _semanticFocus;
             _updateSemanticFocus(control->_focused ? focus : 0);
+            if (_semanticFocus != focusBefore)
+            {
+                _semanticMoves.clear();
+            }
+            else
+            {
+                say(_takeMove(updated ? before.tree.get() : nullptr), false);
+            }
             if (updated)
             {
                 for (const auto& [id, peer] : _semanticNodes)
@@ -959,6 +1012,45 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         }
         pace.said_at = now;
         return true;
+    }
+
+    // What's at the caret now, if a key such as j moved it there and it's time to say so. Screen readers read
+    // that by themselves after the arrow keys, but not after a letter, which they take for typing.
+    // - before: the tree before this one, or nullptr if it's still the same
+    std::string TermControlAutomationPeer::_takeMove(const ::Microsoft::Console::Osc508::Tree* before)
+    {
+        const auto node = _semanticTree.tree->get(_semanticFocus);
+        if (!node || !SemanticNodeAutomationPeer::HasText(*node))
+        {
+            _semanticMoves.clear();
+            return {};
+        }
+        const auto now = GetTickCount64();
+        if (const auto was = before ? before->get(_semanticFocus) : nullptr)
+        {
+            _semanticMoves.changed(*was, *node, now);
+        }
+        const auto wait = _semanticMoves.wait(now);
+        if (!wait)
+        {
+            return {};
+        }
+        if (*wait)
+        {
+            _semanticSayIn = _semanticSayIn ? std::min(_semanticSayIn, *wait) : *wait;
+            return {};
+        }
+        const auto said = _semanticMoves.take(*node, now);
+        if (!said)
+        {
+            return {};
+        }
+        if (said->text.find_first_not_of(" \t\r") != std::string::npos)
+        {
+            return said->text;
+        }
+        const auto isSpace = said->move == ::Microsoft::Console::Osc508::Move::eCHARACTER && said->text == " ";
+        return to_string(isSpace ? RS_(L"CaretOnSpace") : RS_(L"CaretOnBlank"));
     }
 
     // Only the terminal in use gets to speak. It speaks through the node with the focus, or something else
