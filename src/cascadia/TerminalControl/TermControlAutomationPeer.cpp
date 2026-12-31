@@ -746,9 +746,21 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             for (const auto& [id, peer] : _semanticNodes)
             {
-                peer->RaiseChanges(*before.tree, *tree);
+                if (id != _semanticFocus)
+                {
+                    peer->RaiseChanges(*before.tree, *tree);
+                }
             }
         }
+        // While a key such as j is held down, the events about the field wait until the caret rests, and then
+        // there's one of each. UI Automation clients that ask for the text in the meantime get the new one.
+        const auto raiseFocused = [&]() {
+            const auto from = _semanticHeldFrom ? std::exchange(_semanticHeldFrom, nullptr) : updated ? before.tree : nullptr;
+            if (const auto peer = SemanticNode(_semanticFocus); peer && from && tree)
+            {
+                peer->RaiseChanges(*from, *tree);
+            }
+        };
 
         const auto say = [&](std::string text, const bool assertive) {
             if (!text.empty())
@@ -770,6 +782,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             _semanticLive.clear();
             _semanticActive.reset();
             _semanticMoves.clear();
+            _semanticHeldFrom.reset();
             _updateSemanticFocus(0);
         }
         else
@@ -792,8 +805,13 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                     _semanticQuietUntil = std::max(_semanticQuietUntil, GetTickCount64() + 150);
                 }
             }
+            const auto focusNow = control->_focused ? focus : 0;
+            if (focusNow != _semanticFocus || SemanticNode(focusNow) != _semanticFocusPeer)
+            {
+                raiseFocused(); // before the event about the focus
+            }
             const auto focusBefore = _semanticFocus;
-            _updateSemanticFocus(control->_focused ? focus : 0);
+            _updateSemanticFocus(focusNow);
             if (_semanticFocus != focusBefore)
             {
                 _semanticMoves.clear();
@@ -801,6 +819,14 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             else
             {
                 say(_takeMove(updated ? before.tree.get() : nullptr), false);
+                if (!_semanticMoves.holds_events(GetTickCount64()))
+                {
+                    raiseFocused(); // before the announcement
+                }
+                else if (!_semanticHeldFrom)
+                {
+                    _semanticHeldFrom = before.tree;
+                }
             }
             if (updated)
             {

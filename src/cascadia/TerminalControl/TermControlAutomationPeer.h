@@ -152,6 +152,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         uint64_t _semanticQuietUntil = 0; // until when only alerts are announced
         bool _semanticKeyMoves = false; // whether that key moves through a list
         ::Microsoft::Console::Osc508::MoveWatch _semanticMoves; // of the caret in the field with the focus
+        std::shared_ptr<const ::Microsoft::Console::Osc508::Tree> _semanticHeldFrom; // what the last events about that field were about, if later ones wait
         uint64_t _semanticSayIn = 0; // milliseconds until something that had to wait can be said, or 0
         // While a program's tree replaces the screen, the terminal's own text isn't exposed. Read on any thread.
         std::atomic<bool> _semanticTreeReplaces{ false };

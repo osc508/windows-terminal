@@ -156,6 +156,34 @@ static void moves()
     watch.changed(at(0), at(1), 26010);
     watch.clear();
     expect("another field", !watch.wait(26010));
+
+    /* A key held down for two seconds. The events about the first move are sent at once, and the others when
+     * the caret rests, once. */
+    auto events = 0;
+    auto now = uint64_t{ 30000 };
+    for (auto i = uint32_t{ 0 }; i < 60; ++i, now += 33)
+    {
+        watch.key(KeyKind::eOTHER, now);
+        watch.changed(at(i % 4), at(i % 4 + 1), now);
+        watch.take(at(i % 4 + 1), now);
+        events += !watch.holds_events(now);
+    }
+    expect("a held key has the events wait", events == 1 && watch.holds_events(now));
+    now += *watch.wait(now);
+    expect("until the caret rests", take(at(4), now) == "line4" && !watch.holds_events(now));
+    watch.key(KeyKind::eOTHER, now + 10);
+    watch.changed(at(0), at(1), now + 10);
+    expect("a move soon after", watch.holds_events(now + 10));
+    watch.key(KeyKind::eMOVES, now + 20);
+    expect("an arrow key ends the wait", !watch.holds_events(now + 20));
+    watch.key(KeyKind::eOTHER, now + 1000);
+    watch.changed(at(0), at(1), now + 1000);
+    watch.key(KeyKind::eOTHER, now + 1030);
+    watch.changed(at(1), at(2), now + 1030);
+    expect("a second move waits", watch.holds_events(now + 1030));
+    watch.key(KeyKind::eOTHER, now + 1060);
+    watch.changed(at(2), at(2, "line0\nline1\nxline2\nline3\nline4\n"), now + 1060);
+    expect("typing ends it too", !watch.holds_events(now + 1060));
 }
 
 int main()

@@ -238,6 +238,10 @@ namespace Microsoft::Console::Osc508
             return m_due > now ? m_due - now : 0;
         }
 
+        /* Whether the caret keeps moving, so that events about the field can wait until take() too. Narrator
+         * goes through each one, and would only get to the line where the caret stops seconds later. */
+        bool holds_events(uint64_t now) const noexcept { return wait(now).value_or(0) > 0; }
+
         /* What's at the caret of the field with the focus now. */
         std::optional<Said> take(Node const& node, uint64_t now)
         {
