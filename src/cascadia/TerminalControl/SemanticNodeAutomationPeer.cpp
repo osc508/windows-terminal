@@ -17,8 +17,11 @@ using namespace winrt::Windows::UI::Xaml::Automation::Peers;
 using namespace ::Microsoft::Console::Osc508;
 using namespace std::literals;
 
-// The Win32 headers have an interface with the same name.
+// The Win32 headers have an interface and enumerations with the same names.
 using XamlProvider = winrt::Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple;
+using XamlScrollAmount = winrt::Windows::UI::Xaml::Automation::ScrollAmount;
+using XamlWindowState = winrt::Windows::UI::Xaml::Automation::WindowVisualState;
+using XamlInteractionState = winrt::Windows::UI::Xaml::Automation::WindowInteractionState;
 
 namespace winrt::Microsoft::Terminal::Control::implementation
 {
@@ -44,6 +47,75 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             return node ? ((*node).*field).value_or(fallback) : fallback;
         }
 
+        winrt::com_ptr<SemanticNodeAutomationPeer> _peer;
+    };
+
+    // Scrolls a page at a time, which is all that the protocol has. The program doesn't say how far it is, so the
+    // percentage only tells whether there's more.
+    struct SemanticScrollProvider : winrt::implements<SemanticScrollProvider, winrt::Windows::UI::Xaml::Automation::Provider::IScrollProvider>
+    {
+        explicit SemanticScrollProvider(winrt::com_ptr<SemanticNodeAutomationPeer> peer) :
+            _peer{ std::move(peer) } {}
+
+        bool HorizontallyScrollable() const noexcept { return false; }
+        double HorizontalScrollPercent() const noexcept { return NoScroll; }
+        double HorizontalViewSize() const noexcept { return 100; }
+        bool VerticallyScrollable() const noexcept { return true; }
+        double VerticalScrollPercent() const { return !_peer->Accepts("scroll_up"sv) ? 0 : _peer->Accepts("scroll_down"sv) ? 50 : 100; }
+        double VerticalViewSize() const noexcept { return 50; }
+
+        void Scroll(const XamlScrollAmount across, const XamlScrollAmount down) const
+        {
+            if (across != XamlScrollAmount::NoAmount)
+            {
+                throw winrt::hresult_error(UIA_E_INVALIDOPERATION);
+            }
+            switch (down)
+            {
+            case XamlScrollAmount::LargeDecrement:
+            case XamlScrollAmount::SmallDecrement:
+                _peer->Act("scroll_up"sv);
+                break;
+            case XamlScrollAmount::LargeIncrement:
+            case XamlScrollAmount::SmallIncrement:
+                _peer->Act("scroll_down"sv);
+                break;
+            default:
+                break;
+            }
+        }
+
+        void SetScrollPercent(const double across, const double down) const
+        {
+            if (across != NoScroll || down != NoScroll)
+            {
+                throw winrt::hresult_error(UIA_E_INVALIDOPERATION);
+            }
+        }
+
+    private:
+        static constexpr double NoScroll = -1; // ScrollPatternIdentifiers::NoScroll()
+
+        winrt::com_ptr<SemanticNodeAutomationPeer> _peer;
+    };
+
+    // Windows closes things with this pattern, and it's the only way to ask for it.
+    struct SemanticWindowProvider : winrt::implements<SemanticWindowProvider, winrt::Windows::UI::Xaml::Automation::Provider::IWindowProvider>
+    {
+        explicit SemanticWindowProvider(winrt::com_ptr<SemanticNodeAutomationPeer> peer) :
+            _peer{ std::move(peer) } {}
+
+        bool IsModal() const { return _peer->IsDialogCore(); }
+        bool IsTopmost() const noexcept { return false; }
+        bool Maximizable() const noexcept { return false; }
+        bool Minimizable() const noexcept { return false; }
+        XamlInteractionState InteractionState() const noexcept { return XamlInteractionState::ReadyForUserInteraction; }
+        XamlWindowState VisualState() const noexcept { return XamlWindowState::Normal; }
+        void Close() const { _peer->Act("dismiss"sv); }
+        void SetVisualState(XamlWindowState /*state*/) const { throw winrt::hresult_error(UIA_E_INVALIDOPERATION); }
+        bool WaitForInputIdle(int32_t /*milliseconds*/) const noexcept { return true; }
+
+    private:
         winrt::com_ptr<SemanticNodeAutomationPeer> _peer;
     };
 
@@ -236,18 +308,40 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             return false;
         }
         const auto& state = terminal->SemanticTree();
-        return (action == "set_value"sv ? state.textActions : state.numericActions) &&
+        return (action == "set_value"sv || action == "set_selection"sv ? state.textActions : state.numericActions) &&
                std::ranges::find(node->actions, action) != node->actions.end();
     }
 
-    void SemanticNodeAutomationPeer::Act(const std::string_view action) const
+    void SemanticNodeAutomationPeer::Act(const std::string_view action, const uint16_t custom) const
     {
         const auto terminal = _terminal.get();
         const auto core = terminal ? terminal->Core() : nullptr;
-        if (!core || !core->SemanticTreeAction(_id, action))
+        if (!core || !core->SemanticTreeAction(_id, action, custom))
         {
             throw winrt::hresult_error(UIA_E_NOTSUPPORTED);
         }
+    }
+
+    std::optional<std::string> SemanticNodeAutomationPeer::CustomAction(const uint16_t id) const
+    {
+        const auto terminal = _terminal.get();
+        const auto node = Current();
+        if (terminal && node && !node->disabled && terminal->SemanticTree().numericActions)
+        {
+            for (const auto& [action, label] : node->custom_actions)
+            {
+                if (action == id)
+                {
+                    return label;
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
+    hstring SemanticNodeAutomationPeer::CustomActionId(const uint16_t id) const
+    {
+        return hstring{ fmt::format(FMT_COMPILE(L"osc508-{}-action-{}"), _id, id) };
     }
 
     void SemanticNodeAutomationPeer::SetNumber(const double value) const
@@ -490,6 +584,20 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                     children.Append(*child);
                 }
             }
+            decltype(_actions) actions;
+            for (const auto& [id, label] : node->custom_actions)
+            {
+                // Two with the same id would be a mistake, and only the first one counts.
+                if (actions.contains(id) || !CustomAction(id))
+                {
+                    continue;
+                }
+                const auto it = _actions.find(id);
+                auto action = it == _actions.end() ? winrt::make_self<SemanticActionAutomationPeer>(const_cast<SemanticNodeAutomationPeer*>(this)->get_weak(), id) : it->second;
+                children.Append(*action);
+                actions.emplace(id, std::move(action));
+            }
+            _actions = std::move(actions);
         }
         return children;
     }
@@ -558,6 +666,26 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             winrt::com_ptr<SemanticNodeAutomationPeer> self;
             self.copy_from(const_cast<SemanticNodeAutomationPeer*>(this));
             return winrt::make<SemanticTextProvider>(std::move(self));
+        }
+        case PatternInterface::Scroll:
+        {
+            if (!Accepts("scroll_up"sv) && !Accepts("scroll_down"sv))
+            {
+                return nullptr;
+            }
+            winrt::com_ptr<SemanticNodeAutomationPeer> self;
+            self.copy_from(const_cast<SemanticNodeAutomationPeer*>(this));
+            return winrt::make<SemanticScrollProvider>(std::move(self));
+        }
+        case PatternInterface::Window:
+        {
+            if (!Accepts("dismiss"sv))
+            {
+                return nullptr;
+            }
+            winrt::com_ptr<SemanticNodeAutomationPeer> self;
+            self.copy_from(const_cast<SemanticNodeAutomationPeer*>(this));
+            return winrt::make<SemanticWindowProvider>(std::move(self));
         }
         case PatternInterface::RangeValue:
         {
@@ -1187,6 +1315,92 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     com_array<XamlProvider> SemanticNodeAutomationPeer::GetRowHeaderItems() const
     {
         return _providers(_table().second.row_headers(_id));
+    }
+#pragma endregion
+
+#pragma region SemanticActionAutomationPeer
+    SemanticActionAutomationPeer::SemanticActionAutomationPeer(winrt::weak_ref<SemanticNodeAutomationPeer> node, const uint16_t id) :
+        _node{ std::move(node) },
+        _id{ id }
+    {
+    }
+
+    AutomationControlType SemanticActionAutomationPeer::GetAutomationControlTypeCore() const
+    {
+        return AutomationControlType::Button;
+    }
+
+    IInspectable SemanticActionAutomationPeer::GetPatternCore(const PatternInterface pattern) const
+    {
+        return pattern == PatternInterface::Invoke ? IInspectable{ *this } : nullptr;
+    }
+
+    // It's nowhere on the screen itself.
+    Rect SemanticActionAutomationPeer::GetBoundingRectangleCore() const
+    {
+        const auto node = _node.get();
+        return node ? node->GetBoundingRectangleCore() : Rect{};
+    }
+
+    Point SemanticActionAutomationPeer::GetClickablePointCore() const
+    {
+        const auto node = _node.get();
+        return node ? node->GetClickablePointCore() : Point{};
+    }
+
+    hstring SemanticActionAutomationPeer::GetAutomationIdCore() const
+    {
+        const auto node = _node.get();
+        return node ? node->CustomActionId(_id) : hstring{};
+    }
+
+    hstring SemanticActionAutomationPeer::GetClassNameCore() const
+    {
+        return L"SemanticNode";
+    }
+
+    hstring SemanticActionAutomationPeer::GetNameCore() const
+    {
+        const auto node = _node.get();
+        return node ? to_hstring(node->CustomAction(_id).value_or("")) : hstring{};
+    }
+
+    bool SemanticActionAutomationPeer::IsContentElementCore() const
+    {
+        return true;
+    }
+
+    bool SemanticActionAutomationPeer::IsControlElementCore() const
+    {
+        return true;
+    }
+
+    bool SemanticActionAutomationPeer::IsEnabledCore() const
+    {
+        const auto node = _node.get();
+        return node && node->CustomAction(_id);
+    }
+
+    // The program doesn't know that there's a button.
+    bool SemanticActionAutomationPeer::IsKeyboardFocusableCore() const
+    {
+        return false;
+    }
+
+    bool SemanticActionAutomationPeer::IsOffscreenCore() const
+    {
+        const auto node = _node.get();
+        return !node || node->IsOffscreenCore();
+    }
+
+    void SemanticActionAutomationPeer::Invoke() const
+    {
+        const auto node = _node.get();
+        if (!node)
+        {
+            throw winrt::hresult_error(UIA_E_ELEMENTNOTAVAILABLE);
+        }
+        node->Act("custom"sv, _id);
     }
 #pragma endregion
 }

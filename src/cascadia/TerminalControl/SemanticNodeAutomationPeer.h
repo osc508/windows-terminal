@@ -16,6 +16,8 @@
 
 namespace winrt::Microsoft::Terminal::Control::implementation
 {
+    struct SemanticActionAutomationPeer;
+
     struct SemanticNodeAutomationPeer :
         public winrt::Windows::UI::Xaml::Automation::Peers::AutomationPeerT<SemanticNodeAutomationPeer,
                                                                             winrt::Windows::UI::Xaml::Automation::Provider::IInvokeProvider,
@@ -116,7 +118,10 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         // Null once the node has left the tree, though something may still hold on to the peer.
         std::shared_ptr<const Node> Current() const;
         bool Accepts(std::string_view action) const;
-        void Act(std::string_view action) const;
+        void Act(std::string_view action, uint16_t custom = 0) const;
+        // The name of one of the node's custom actions, or nothing if the program can't be asked to do it.
+        std::optional<std::string> CustomAction(uint16_t id) const;
+        winrt::hstring CustomActionId(uint16_t id) const;
         void SetNumber(double value) const;
         bool IsNumberReadOnly() const;
 
@@ -138,5 +143,34 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         uint32_t _id;
         std::string _role;
         Windows::UI::Xaml::Automation::Peers::AutomationControlType _type;
+        // An action keeps its peer for as long as the node lists it.
+        mutable std::unordered_map<uint16_t, winrt::com_ptr<SemanticActionAutomationPeer>> _actions;
+    };
+
+    // One of a node's custom actions. Windows has no list of actions, so each of them is a button in the node,
+    // after its children.
+    struct SemanticActionAutomationPeer :
+        public winrt::Windows::UI::Xaml::Automation::Peers::AutomationPeerT<SemanticActionAutomationPeer,
+                                                                            winrt::Windows::UI::Xaml::Automation::Provider::IInvokeProvider>
+    {
+        SemanticActionAutomationPeer(winrt::weak_ref<SemanticNodeAutomationPeer> node, uint16_t id);
+
+        Windows::UI::Xaml::Automation::Peers::AutomationControlType GetAutomationControlTypeCore() const;
+        Windows::Foundation::IInspectable GetPatternCore(Windows::UI::Xaml::Automation::Peers::PatternInterface pattern) const;
+        Windows::Foundation::Rect GetBoundingRectangleCore() const;
+        Windows::Foundation::Point GetClickablePointCore() const;
+        hstring GetAutomationIdCore() const;
+        hstring GetClassNameCore() const;
+        hstring GetNameCore() const;
+        bool IsContentElementCore() const;
+        bool IsControlElementCore() const;
+        bool IsEnabledCore() const;
+        bool IsKeyboardFocusableCore() const;
+        bool IsOffscreenCore() const;
+        void Invoke() const;
+
+    private:
+        winrt::weak_ref<SemanticNodeAutomationPeer> _node;
+        uint16_t _id;
     };
 }

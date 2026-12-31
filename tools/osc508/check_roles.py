@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Checks the roles that UI Automation has no control type for: regions, alerts, logs, timers, notes, figures and code. Only a
 word of their own says what they are. It also checks that their text is an element inside them, the words for buttons that open
-something, that a timer and a log stay quiet when they change, that an alert doesn't, and that what changes inside two live
-regions is said once.
+something, that a timer and a log stay quiet when they change, that an alert doesn't, that what changes inside two live regions
+is said once, and that a program can be asked to close, scroll, open a context menu and do its own actions.
 
     pip install comtypes
     python check_roles.py path/to/WindowsTerminal.exe
@@ -92,6 +92,17 @@ def inside(id, view="Control"):
     return ids
 
 
+def pattern(element, name):
+    found = element.GetCurrentPattern(getattr(U, f"UIA_{name}PatternId"))
+    return found.QueryInterface(getattr(U, f"IUIAutomation{name}Pattern")) if found else None
+
+
+def asked(*numbers):
+    """Whether the program was asked to do this, which it says in the title."""
+    wanted = "asked " + " ".join(map(str, numbers))
+    return bool(until(lambda: wanted in window.CurrentName, 5)) or window.CurrentName
+
+
 class Events(comtypes.COMObject):
     _com_interfaces_ = [U.IUIAutomationNotificationEventHandler]
 
@@ -142,7 +153,7 @@ try:
     # node() looks in the control view, which is the one that screen readers use.
     check("a region without a name is left out", node(5), None)
     check("and what's in it is in its place, like what's in a figure without a name", inside(1),
-          [2, 3, 6, 7, 8, 9, 10, 11, 13, 16, 17, 18, 19, 20, 22, 23, 24, 40, 41, 42])
+          [2, 3, 6, 7, 8, 9, 10, 11, 13, 16, 17, 18, 19, 20, 22, 23, 24, 40, 41, 42, 45])
     region = uia.RawViewWalker.GetParentElement(node(6))
     check("it's only a group, and no landmark", (region.CurrentAutomationId, region.CurrentLocalizedControlType, landmark(region)), ("osc508-5", "group", (0, "")))
     check("an alert says so, and that it's urgent", about(7), ("", "group", "alert", ASSERTIVE))
@@ -174,6 +185,23 @@ try:
     check("though both changed", (text_in(9)[0], text_in(8)[0]), ("0:57", "one\nmore\nmore\nmore"))
     check("an alert is announced when it changes", after(ord("A")), ["Disk full"])
     check("a status inside a live log is announced once", after(ord("U")), ["50%"])
+
+    page = node(46)
+    check("only what the program would do is offered", (pattern(page, "Window"), pattern(node(45), "Scroll")), (None, None))
+    pattern(node(45), "Window").Close()
+    check("closing a dialog dismisses it", asked(45, 11), True)
+    scroll = pattern(page, "Scroll")
+    check("what can only go down is at the top", (scroll.CurrentVerticallyScrollable, scroll.CurrentVerticalScrollPercent), (1, 0))
+    scroll.Scroll(U.ScrollAmount_NoAmount, U.ScrollAmount_LargeIncrement)
+    check("scrolling asks for a page", asked(46, 9), True)
+    page.QueryInterface(U.IUIAutomationElement3).ShowContextMenu()
+    check("a context menu can be opened", asked(46, 10), True)
+    copy = uia.ControlViewWalker.GetFirstChildElement(page)
+    printing = uia.ControlViewWalker.GetNextSiblingElement(copy)
+    check("the program's own actions are buttons", [(e.CurrentName, e.CurrentControlType, e.CurrentIsKeyboardFocusable) for e in (copy, printing)],
+          [("Copy", U.UIA_ButtonControlTypeId, 0), ("Print", U.UIA_ButtonControlTypeId, 0)])
+    pattern(printing, "Invoke").Invoke()
+    check("that do the action", asked(46, 12, 9), True)
 finally:
     uia.RemoveAllEventHandlers()
     proc.kill()

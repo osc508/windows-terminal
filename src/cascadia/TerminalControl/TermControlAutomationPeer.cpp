@@ -713,8 +713,14 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             {
                 return true;
             }
+            const auto canAsk = _semanticTree.numericActions;
+            const auto couldAsk = before.numericActions;
             return std::ranges::any_of(nodes, [&](const auto& item) {
-                return tree->get(item.first)->children != before.tree->get(item.first)->children;
+                const auto& is = *tree->get(item.first);
+                const auto& was = *before.tree->get(item.first);
+                // Custom actions are elements too, as long as the program can be asked to do them.
+                return is.children != was.children || is.custom_actions != was.custom_actions ||
+                       (!is.custom_actions.empty() && (is.disabled != was.disabled || canAsk != couldAsk));
             });
         }();
         const auto first = _semanticNodes.empty();

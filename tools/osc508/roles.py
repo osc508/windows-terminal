@@ -43,6 +43,7 @@ nodes = [
     {"id": 40, "role": "button", "label": "Sort", "expanded": False, "has_popup": "menu", "actions": ["click"]},
     {"id": 41, "role": "button", "label": "Rename", "has_popup": "dialog", "actions": ["click"]},
     {"id": 42, "role": "log", "label": "Uploads", "live": "polite", "children": [43, 44]},
+    {"id": 45, "role": "dialog", "label": "Help", "actions": ["dismiss"], "children": [46]},
 ]
 inside = [
     {"id": 4, "role": "button", "label": "Retry", "actions": ["click"]},
@@ -58,6 +59,8 @@ inside = [
     {"id": 29, "role": "log", "label": "Errors", "value": "none"},
     {"id": 43, "role": "text", "label": "Started"},
     upload,
+    {"id": 46, "role": "document", "label": "Keys", "value": "j is down", "actions": ["scroll_down", "show_context_menu"],
+     "custom_actions": [{"id": 7, "label": "Copy"}, {"id": 9, "label": "Print"}]},
 ]
 buttons = [2, 4, 6, 12, 14, 16, 40, 41]
 focus = 0
@@ -77,7 +80,7 @@ def send():
     out(f"\x1b]508;t=update:f=1{key};{payload}\x1b\\")
 
 
-out("\x1b[?1049h\x1b[?2508h")
+out("\x1b[?1049h\x1b[?2508h\x1b[?2509h")
 try:
     while True:
         select.select([fd], [], [])
@@ -86,6 +89,8 @@ try:
             numbers = message.decode().split(";")
             if numbers[0] == "1" and len(numbers) >= 9:  # the capabilities, which end with the session's key
                 key = ":k=" + ".".join(numbers[6:9])
+            elif numbers[0] == "4":  # an action, which the title says
+                out(f"\x1b]2;asked {' '.join(numbers[2:])}\x07")
             elif numbers[0] == "2":  # the terminal asks for the whole tree
                 send()
         keys = re.sub(rb"\x1b\][^\x1b]*\x1b\\|\x1b\[[?\d;$]*[a-zA-Z]", b"", data)
@@ -104,5 +109,5 @@ try:
         if keys:
             send()
 finally:
-    out("\x1b[?2508l\x1b[?1049l")
+    out("\x1b[?2509l\x1b[?2508l\x1b[?1049l")
     termios.tcsetattr(fd, termios.TCSADRAIN, saved)
