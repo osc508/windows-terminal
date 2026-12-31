@@ -1883,6 +1883,7 @@ void AdaptDispatch::_ModeParamsHelper(const DispatchTypes::ModeParams param, con
         break;
     case DispatchTypes::ModeParams::SO_SynchronizedOutput:
         _renderSettings.SetRenderMode(RenderSettings::Mode::SynchronizedOutput, enable);
+        _api.SynchronizedOutputChanged();
         if (_renderer)
         {
             _renderer->SynchronizedOutputChanged();
@@ -3091,6 +3092,7 @@ void AdaptDispatch::HardReset(bool erase)
 
     // Set the color table and render modes back to their initial startup values.
     _renderSettings.RestoreDefaultSettings();
+    _api.SynchronizedOutputChanged();
     // Let the renderer know that the background and frame colors may have changed.
     if (_renderer)
     {

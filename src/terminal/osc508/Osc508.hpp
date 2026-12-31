@@ -188,6 +188,13 @@ namespace Microsoft::Console::Osc508
         void set_wanted(uint64_t now);
         void screen_changed(bool alternate_screen) noexcept;
 
+        /* Follows DEC mode 2026. While it's set, messages wait, and they're all applied when
+         * it's reset, so that they come with their frame (§8.5). */
+        void set_synchronized(bool synchronized);
+        bool is_synchronized() const noexcept { return m_synchronized; }
+        /* Whether any messages are waiting for their frame. */
+        bool has_held() const noexcept { return !m_held.empty(); }
+
         /* Call about once a second while enabled. */
         void poll(uint64_t now);
 
@@ -216,6 +223,14 @@ namespace Microsoft::Console::Osc508
             uint64_t last{ 0 };
             std::string encoded{};
         };
+        /* A whole message that waits for its frame. */
+        struct Held
+        {
+            std::string kind;
+            std::string message;
+            bool full;
+            uint64_t at;
+        };
         /* Waiting for a full update; incremental ones are ignored. */
         struct Waiting
         {
@@ -227,6 +242,8 @@ namespace Microsoft::Console::Osc508
         static std::optional<Params> parse_params(std::string_view str);
         void demand(uint64_t delay, uint64_t now, bool resync);
         void arriving(uint64_t now) noexcept;
+        void receive(Held const& message);
+        void release();
         void update(std::string_view json, bool full, uint64_t now);
         void announce(std::string_view json, uint64_t now);
 
@@ -240,6 +257,9 @@ namespace Microsoft::Console::Osc508
         std::shared_ptr<Tree const> m_tree{};
         std::optional<Partial> m_partial{};
         std::optional<Waiting> m_waiting{};
+        bool m_synchronized{ false };
+        std::vector<Held> m_held{};
+        size_t m_held_size{ 0 };
         int m_bad_trees{ 0 };
         std::string m_replies{};
         std::vector<Announcement> m_announcements{};

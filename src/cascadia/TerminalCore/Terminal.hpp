@@ -183,6 +183,7 @@ public:
     int GetSemanticTreeMode(const int mode) const noexcept override;
     void SemanticTreeSequence(const std::wstring_view string) override;
     void EndSemanticTree() override;
+    void SynchronizedOutputChanged() override;
 
 #pragma endregion
 
@@ -198,6 +199,8 @@ public:
         bool enabled = false;
         bool numericActions = false;
         bool textActions = false;
+        // Whether there's more to come once the frame that's being drawn is done.
+        bool waitsForFrame = false;
     };
     SemanticTree TakeSemanticTree();
     // It's called with whether a tree replaces the screen, or is about to because a program has started.
@@ -397,6 +400,8 @@ private:
     til::CoordType _semanticTreeTop = 0;
     bool _semanticTreeWasEnabled = false;
     void _semanticTreeAfter();
+    void _semanticTreePlace();
+    bool _semanticTreeSynchronize();
 
     RenderSettings _renderSettings;
     std::unique_ptr<::Microsoft::Console::VirtualTerminal::StateMachine> _stateMachine;

@@ -9,6 +9,7 @@
 
 #include <cstdio>
 #include <fstream>
+#include <limits>
 
 #include <nlohmann/json.hpp>
 
@@ -235,6 +236,56 @@ check_actions()
     return failed;
 }
 
+/* Messages come with the frame that they're sent in (§8.5). */
+static int
+check_frames()
+{
+    auto failed = 0;
+    auto const expect = [&](bool ok, char const* what) {
+        if (ok)
+            return;
+        std::printf("FAIL frames: %s\n", what);
+        ++failed;
+    };
+    /* {"full":true,"seq":1,"root":1,"focus":1,"name":"t","nodes":[{"id":1,"role":"group"}]} */
+    auto const tree = "t=update:f=1:k=12345.54321.33333;eyJmdWxsIjp0cnVlLCJzZXEiOjEsInJvb3QiOjEsImZvY3VzIjoxLCJuYW1lIjoidCIsIm5vZGVzIjpbeyJpZCI6MSwicm9sZSI6Imdyb3VwIn1dfQ";
+    auto const hello = "t=announce:k=12345.54321.33333;eyJ0ZXh0IjoiSGkifQ"; /* {"text":"Hi"} */
+    auto const clear = "t=clear:k=12345.54321.33333;";
+    auto session = Session{};
+    session.set_key_source(test_key);
+    auto const send = [&](std::string const& osc) { session.sequence(osc, osc.size() + 7, 0); };
+
+    session.enable(false, 0);
+    session.set_synchronized(true);
+    send(tree);
+    send(hello);
+    expect(!session.tree() && !session.has_announcements() && session.has_held(), "they wait");
+    session.set_synchronized(false);
+    expect(session.tree() && session.take_announcements().size() == 1 && !session.has_held(), "they come together");
+    send(clear);
+    expect(!session.tree(), "nothing waits outside a frame");
+
+    session.set_synchronized(true);
+    send(tree);
+    send(clear);
+    session.set_synchronized(false);
+    expect(!session.tree(), "they keep their order");
+
+    session.set_synchronized(true);
+    send(tree);
+    session.enable(false, 0);
+    expect(!session.has_held(), "a new session has none of the last one's");
+    session.set_synchronized(false);
+    expect(!session.tree(), "nor its tree");
+
+    session.set_synchronized(true);
+    auto const big = "t=announce:k=12345.54321.33333;" + std::string(3000, 'A');
+    for (auto i = 0; i < 1000 && (i == 0 || session.has_held()); ++i)
+        send(big);
+    expect(!session.has_held(), "there's a limit");
+    return failed;
+}
+
 /* A value keeps its newlines and tabs where it can have them (§9.3). */
 static int
 check_lines()
@@ -365,7 +416,7 @@ int main(int argc, char* argv[])
         return 2;
     auto updates = std::ifstream{ argv[1] }, messages = std::ifstream{ argv[2] };
     auto const u = json::parse(updates), m = json::parse(messages);
-    auto const failed = check_updates(u) + check_messages(m) + check_actions() + check_names() + check_states() + check_lines() + check_keys();
+    auto const failed = check_updates(u) + check_messages(m) + check_actions() + check_names() + check_states() + check_lines() + check_frames() + check_keys();
     std::printf("%zu updates, %zu messages, %d failed\n", u.size(), m.size(), failed);
     return failed ? 1 : 0;
 }

@@ -760,7 +760,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                 _semanticNewsAssertive = _semanticNewsAssertive || assertive;
             }
         };
-        _semanticSayIn = 0;
+        // The renderer gives up on a frame after this many milliseconds, and nothing says so.
+        _semanticSayIn = _semanticTree.waitsForFrame ? 100 : 0;
 
         if (_semanticNodes.empty())
         {

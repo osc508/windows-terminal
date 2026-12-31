@@ -37,6 +37,7 @@ namespace Microsoft::Console::Osc508
     static constexpr auto k_demand_retry_max = uint64_t{ 60000 };
     static constexpr auto k_bad_tree_retry = uint64_t{ 10000 };
     static constexpr auto k_bad_tree_tries = 3;
+    static constexpr auto k_max_held = size_t{ 2 * 1024 * 1024 };
     static constexpr auto k_announcements_per_second = 4;
 
     struct Rejected : std::runtime_error
@@ -543,6 +544,8 @@ namespace Microsoft::Console::Osc508
         m_tree.reset();
         m_partial.reset();
         m_waiting.reset();
+        m_held.clear();
+        m_held_size = 0;
         m_bad_trees = 0;
         m_replies.clear();
         m_announcements.clear();
@@ -866,18 +869,56 @@ namespace Microsoft::Console::Osc508
         m_partial.reset();
         encoded += payload;
 
-        if (params->kind == "clear")
+        auto message = params->kind == "clear" ? std::string{} : decode_base64(encoded);
+        if (!message)
+            return;
+        auto whole = Held{ params->kind, std::move(*message), params->full, now };
+        if (!m_synchronized)
+        {
+            receive(whole);
+            return;
+        }
+        if (whole.full)
+            arriving(now);
+        m_held_size += whole.message.size();
+        m_held.push_back(std::move(whole));
+        /* A program that sends more than this in one frame gets it applied early. */
+        if (m_held_size > k_max_held)
+            release();
+    }
+
+    void
+    Session::receive(Held const& message)
+    {
+        if (message.kind == "clear")
         {
             m_tree.reset();
             m_waiting.reset();
         }
-        else if (auto const message = decode_base64(encoded))
+        else if (message.kind == "update")
         {
-            if (params->kind == "update")
-                update(*message, params->full, now);
-            else
-                announce(*message, now);
+            update(message.message, message.full, message.at);
         }
+        else
+        {
+            announce(message.message, message.at);
+        }
+    }
+
+    void
+    Session::release()
+    {
+        m_held_size = 0;
+        for (auto const& message : std::exchange(m_held, {}))
+            receive(message);
+    }
+
+    void
+    Session::set_synchronized(bool synchronized)
+    {
+        m_synchronized = synchronized;
+        if (!synchronized)
+            release();
     }
 
     void

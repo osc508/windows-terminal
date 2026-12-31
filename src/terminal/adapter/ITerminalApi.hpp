@@ -101,5 +101,8 @@ namespace Microsoft::Console::VirtualTerminal
         virtual int GetSemanticTreeMode(const int /*mode*/) const { return DispatchTypes::DECRPM_Unsupported; }
         virtual void SemanticTreeSequence(const std::wstring_view /*string*/) {}
         virtual void EndSemanticTree() {}
+        // Synchronized output (DEC mode 2026) began or ended. This comes before the renderer hears of it,
+        // so that a tree is there when its frame is drawn.
+        virtual void SynchronizedOutputChanged() {}
     };
 }
