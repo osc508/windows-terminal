@@ -823,10 +823,11 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         return culture == LOCALE_CUSTOM_UNSPECIFIED ? 0 : static_cast<int32_t>(culture);
     }
 
+    // XAML's own version of this fails for a peer without an element, and a client that asks would get that error.
+    // 0 is what UI Automation has for no culture.
     int32_t SemanticNodeAutomationPeer::GetCultureCore() const
     {
-        const auto culture = Culture();
-        return culture != 0 ? culture : AutomationPeerT::GetCultureCore();
+        return Culture();
     }
 
     // Such as the list of a search field. Nothing is raised when these change, because Narrator and NVDA take that
@@ -1428,8 +1429,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     int32_t SemanticActionAutomationPeer::GetCultureCore() const
     {
         const auto node = _node.get();
-        const auto culture = node ? node->Culture() : 0;
-        return culture != 0 ? culture : AutomationPeerT::GetCultureCore();
+        return node ? node->Culture() : 0;
     }
 
     bool SemanticActionAutomationPeer::IsContentElementCore() const
