@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """A tiny OSC 508 program with one text field of each kind, and buttons, switches, radio buttons, paragraphs and lists. Run it with console.py on Windows. i finds an error in the first field, t changes the text in a list item, and q ends it."""
 import base64
+import itertools
 import json
 import os
 import re
@@ -12,6 +13,7 @@ import tty
 fd = sys.stdin.fileno()
 saved = termios.tcgetattr(fd)
 key = ""
+messages = itertools.count(1)  # a message in chunks needs a number that no other one has
 tty.setraw(fd)
 caret = {"anchor": 0, "focus": 0}
 fields = [
@@ -75,7 +77,11 @@ def out(text):
 
 def send():
     payload = base64.b64encode(json.dumps(tree).encode()).decode().rstrip("=")
-    out(f"\x1b]508;t=update:f=1{key};{payload}\x1b\\")
+    parts = [payload[i:i + 4000] for i in range(0, len(payload), 4000)]  # a sequence can't be longer than 4096 bytes
+    message = next(messages)
+    for n, part in enumerate(parts):
+        chunk = f":i={message}:n={n}{':m=1' if n < len(parts) - 1 else ''}" if len(parts) > 1 else ""
+        out(f"\x1b]508;t=update:f=1{key}{chunk};{part}\x1b\\")
 
 
 out("\x1b[?1049h\x1b[?2508h")
