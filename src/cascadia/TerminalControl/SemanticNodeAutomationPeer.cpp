@@ -458,7 +458,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     // The name, from the label, the nodes that label this one, or for things that are only text, the text.
     // UI Automation expects a list item to have a name. Without one of its own it's everything in the item, a
     // list in it included, as in Chromium and Firefox.
-    std::optional<std::string> SemanticNodeAutomationPeer::NameOf(const Tree& tree, const Node& node)
+    static std::optional<std::string> ownNameOf(const Tree& tree, const Node& node)
     {
         if (isNamedByContents(tree, node))
         {
@@ -475,11 +475,22 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             return names;
         }
         if (node.liveness() != Live::eOFF || isAnyOf(node.role, { "text"sv, "option"sv, "listitem"sv, "paragraph"sv, "heading"sv, "cell"sv, "gridcell"sv }) ||
-            (node.role == "code" && !HasText(node)))
+            (node.role == "code" && !SemanticNodeAutomationPeer::HasText(node)))
         {
             return node.value;
         }
         return std::nullopt;
+    }
+
+    // The root says whose interface this is, so that a program can't pass its own controls off as the terminal's.
+    std::optional<std::string> SemanticNodeAutomationPeer::NameOf(const Tree& tree, const Node& node)
+    {
+        auto name = ownNameOf(tree, node);
+        if (node.id != tree.root || tree.name.empty())
+        {
+            return name;
+        }
+        return !name || name->empty() || *name == tree.name ? tree.name : tree.name + ", " + *name;
     }
 
     void SemanticNodeAutomationPeer::RaiseNameChange(const std::string& before, const std::string& now)
@@ -766,13 +777,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             return {};
         }
-        const auto& tree = *terminal->SemanticTree().tree;
-        auto name = NameOf(tree, *node);
-        if (!name && _id == tree.root)
-        {
-            name = tree.name;
-        }
-        return to_hstring(name.value_or(""));
+        return to_hstring(NameOf(*terminal->SemanticTree().tree, *node).value_or(""));
     }
 
     hstring SemanticNodeAutomationPeer::GetHelpTextCore() const
