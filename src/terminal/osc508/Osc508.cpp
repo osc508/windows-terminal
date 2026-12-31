@@ -281,7 +281,16 @@ namespace Microsoft::Console::Osc508
         if (auto const checked = flag("checked"))
             node->checked = *checked ? Checked::eTRUE : Checked::eFALSE;
         else if (field(v, "checked") == "mixed")
-            node->checked = Checked::eMIXED;
+            /* These are either on or off. */
+            node->checked = node->role == "radio" || node->role == "menuitemradio" || node->role == "switch" ? Checked::eFALSE : Checked::eMIXED;
+
+        for (auto const& [name, popup] : { std::pair{ "menu", HasPopup::eMENU },
+                                           std::pair{ "listbox", HasPopup::eLISTBOX },
+                                           std::pair{ "tree", HasPopup::eTREE },
+                                           std::pair{ "grid", HasPopup::eGRID },
+                                           std::pair{ "dialog", HasPopup::eDIALOG } })
+            if (field(v, "has_popup") == name)
+                node->has_popup = popup;
 
         auto const number = [&](char const* name) -> std::optional<double> {
             auto const& f = field(v, name);

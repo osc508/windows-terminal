@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Checks the roles that UI Automation has no control type for: regions, alerts, logs, timers, notes, figures and code. Only a
-word of their own says what they are. It also checks that their text is an element inside them, that a timer and a log stay quiet
-when they change, and that an alert doesn't.
+word of their own says what they are. It also checks that their text is an element inside them, the words for buttons that open
+something, that a timer and a log stay quiet when they change, that an alert doesn't, and that what changes inside two live
+regions is said once.
 
     pip install comtypes
     python check_roles.py path/to/WindowsTerminal.exe
@@ -141,7 +142,7 @@ try:
     # node() looks in the control view, which is the one that screen readers use.
     check("a region without a name is left out", node(5), None)
     check("and what's in it is in its place, like what's in a figure without a name", inside(1),
-          [2, 3, 6, 7, 8, 9, 10, 11, 13, 16, 17, 18, 19, 20, 22, 23, 24])
+          [2, 3, 6, 7, 8, 9, 10, 11, 13, 16, 17, 18, 19, 20, 22, 23, 24, 40, 41, 42])
     region = uia.RawViewWalker.GetParentElement(node(6))
     check("it's only a group, and no landmark", (region.CurrentAutomationId, region.CurrentLocalizedControlType, landmark(region)), ("osc508-5", "group", (0, "")))
     check("an alert says so, and that it's urgent", about(7), ("", "group", "alert", ASSERTIVE))
@@ -163,12 +164,16 @@ try:
     check("so its text is still in it", (inside(28), text_in(29)), ([29], ("none", True, True, None)))
     check("only regions are landmarks", {landmark(node(id)) for id in (1, 2, 7, 8, 9, 11, 13, 17) if node(id)}, {(0, "")})
 
+    check("a button that opens a menu says so", node(40).CurrentLocalizedControlType, "menu button")
+    check("and one that opens a dialog", node(41).CurrentLocalizedControlType, "button, opens dialog")
+
     handler = Events()
     uia.AddNotificationEventHandler(window, U.TreeScope_Subtree, None, handler)
     time.sleep(1)
     check("nothing is announced when a second passes and a log gets longer", [after(ord("T")) for _ in range(3)], [[], [], []])
     check("though both changed", (text_in(9)[0], text_in(8)[0]), ("0:57", "one\nmore\nmore\nmore"))
     check("an alert is announced when it changes", after(ord("A")), ["Disk full"])
+    check("a status inside a live log is announced once", after(ord("U")), ["50%"])
 finally:
     uia.RemoveAllEventHandlers()
     proc.kill()

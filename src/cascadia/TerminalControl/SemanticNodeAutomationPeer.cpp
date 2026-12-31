@@ -666,8 +666,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     // UI Automation has no property for a field that takes several lines. Browsers say it in AriaProperties,
     // which XAML can't give, and a document would be edited differently. It has no control type for a switch
     // either, so that's a button that can be toggled, with the words that Windows uses for its own switches.
-    // Nor does it for the roles in Roles.hpp. Everything else keeps XAML's words. So do other languages, which
-    // would lose their own words, such as the one for a button, to English ones.
+    // Nor does it for the roles in Roles.hpp, or a property for what a button opens. Everything else keeps
+    // XAML's words. So do other languages, which would lose their own words, such as the one for a button, to
+    // English ones.
     hstring SemanticNodeAutomationPeer::GetLocalizedControlTypeCore() const
     {
         const auto node = Current();
@@ -678,6 +679,22 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         if (node && node->role == "switch" && isEnglish())
         {
             return RS_(L"Switch_ControlType");
+        }
+        if (node && node->role == "button" && node->has_popup && isEnglish())
+        {
+            switch (*node->has_popup)
+            {
+            case HasPopup::eMENU:
+                return RS_(L"MenuButton_ControlType");
+            case HasPopup::eLISTBOX:
+                return RS_(L"ListButton_ControlType");
+            case HasPopup::eTREE:
+                return RS_(L"TreeButton_ControlType");
+            case HasPopup::eGRID:
+                return RS_(L"GridButton_ControlType");
+            case HasPopup::eDIALOG:
+                return RS_(L"DialogButton_ControlType");
+            }
         }
         if (isEnglish())
         {

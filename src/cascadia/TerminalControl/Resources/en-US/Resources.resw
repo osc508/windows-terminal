@@ -173,6 +173,26 @@
     <value>toggle switch</value>
     <comment>The type of a control that turns something on or off, in the tree a program sends to screen readers. Lowercase, and the words that Windows uses for its own switches. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
   </data>
+  <data name="MenuButton_ControlType" xml:space="preserve">
+    <value>menu button</value>
+    <comment>The type of a button that opens a menu, in the tree a program sends to screen readers. Lowercase. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="ListButton_ControlType" xml:space="preserve">
+    <value>button, opens list</value>
+    <comment>The type of a button that opens a list, in the tree a program sends to screen readers. Lowercase. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="TreeButton_ControlType" xml:space="preserve">
+    <value>button, opens tree</value>
+    <comment>The type of a button that opens a tree, in the tree a program sends to screen readers. Lowercase. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="GridButton_ControlType" xml:space="preserve">
+    <value>button, opens grid</value>
+    <comment>The type of a button that opens a grid, in the tree a program sends to screen readers. Lowercase. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="DialogButton_ControlType" xml:space="preserve">
+    <value>button, opens dialog</value>
+    <comment>The type of a button that opens a dialog, in the tree a program sends to screen readers. Lowercase. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
   <data name="Region_ControlType" xml:space="preserve">
     <value>region</value>
     <comment>The type of an element that is a named part of the screen, in the tree a program sends to screen readers. Lowercase, and the word that browsers use. Also says what kind of landmark it is, in every language. As a type it's only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>

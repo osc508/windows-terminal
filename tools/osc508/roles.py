@@ -2,7 +2,7 @@
 """Elements with roles that UI Automation has no control type for, for check_roles.py. Run it with console.py on Windows.
 
 It's also something to try with a screen reader. Tab goes to the next button. T lets a second pass on both timers and
-adds a line to the logs, A changes the alert, and q ends it."""
+adds a line to the logs, A changes the alert, U changes a status inside a live log, and q ends it."""
 import base64
 import json
 import os
@@ -23,6 +23,7 @@ alert = {"id": 7, "role": "alert", "value": "Disk almost full"}
 log = {"id": 8, "role": "log", "label": "Output", "value": "one"}
 time_left = {"id": 9, "role": "timer", "label": "Time left"}
 clock = {"id": 10, "role": "timer"}
+upload = {"id": 44, "role": "status", "label": "40%"}
 plain_log = {"id": 22, "role": "log", "value": "one"}
 nodes = [
     stop,
@@ -39,6 +40,9 @@ nodes = [
     plain_log,
     {"id": 23, "role": "note", "value": "Saved copies stay"},
     {"id": 24, "role": "list", "label": "Steps", "children": [25, 28]},
+    {"id": 40, "role": "button", "label": "Sort", "expanded": False, "has_popup": "menu", "actions": ["click"]},
+    {"id": 41, "role": "button", "label": "Rename", "has_popup": "dialog", "actions": ["click"]},
+    {"id": 42, "role": "log", "label": "Uploads", "live": "polite", "children": [43, 44]},
 ]
 inside = [
     {"id": 4, "role": "button", "label": "Retry", "actions": ["click"]},
@@ -52,8 +56,10 @@ inside = [
     {"id": 27, "role": "note", "value": "Back up first"},
     {"id": 28, "role": "listitem", "children": [29]},
     {"id": 29, "role": "log", "label": "Errors", "value": "none"},
+    {"id": 43, "role": "text", "label": "Started"},
+    upload,
 ]
-buttons = [2, 4, 6, 12, 14, 16]
+buttons = [2, 4, 6, 12, 14, 16, 40, 41]
 focus = 0
 
 
@@ -91,6 +97,8 @@ try:
             plain_log["value"] += "\nmore"
         if b"a" in keys:
             alert["value"] = "Disk full"
+        if b"u" in keys:
+            upload["label"] = "50%"
         if b"\t" in keys:
             focus = (focus + 1) % len(buttons)
         if keys:

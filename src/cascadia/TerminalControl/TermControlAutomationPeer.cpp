@@ -621,8 +621,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         return { x0, y0, x1 - x0, y1 - y0 };
     }
 
-    // What a node and everything shown below it says.
-    static void appendText(const ::Microsoft::Console::Osc508::Tree& tree, const auto& shown, const ::Microsoft::Console::Osc508::Node& node, std::string& out)
+    // What a node and everything shown below it says, with or without the live regions below it, which say
+    // what changes in them themselves.
+    static void appendText(const ::Microsoft::Console::Osc508::Tree& tree, const auto& shown, const ::Microsoft::Console::Osc508::Node& node, std::string& out, const bool skipLive = false)
     {
         for (const auto part : { &node.label, &node.value })
         {
@@ -633,9 +634,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         }
         for (const auto id : node.children)
         {
-            if (shown.contains(id))
+            if (shown.contains(id) && !(skipLive && tree.get(id)->liveness() != ::Microsoft::Console::Osc508::Live::eOFF))
             {
-                appendText(tree, shown, *tree.get(id), out);
+                appendText(tree, shown, *tree.get(id), out, skipLive);
             }
         }
     }
@@ -782,11 +783,11 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             {
                 focus = *active;
             }
-            // Ticking an item often changes a count too. A screen reader says the count first, unless it
-            // comes a little later.
+            // Ticking an item often changes a count too, and opening something a status. A screen reader says
+            // those first, unless they come a little later.
             if (updated && focus == _semanticFocus)
             {
-                if (const auto was = before.tree->get(focus); was && was->checked != tree->get(focus)->checked)
+                if (const auto was = before.tree->get(focus); was && (was->checked != tree->get(focus)->checked || was->expanded != tree->get(focus)->expanded))
                 {
                     _semanticQuietUntil = std::max(_semanticQuietUntil, GetTickCount64() + 150);
                 }
@@ -854,7 +855,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                 _semanticActive.reset();
             }
 
-            // Live regions. What's there when a program appears isn't news, unless it's an alert.
+            // Live regions. What's there when a program appears isn't news.
             std::unordered_map<uint32_t, Spoken> live;
             for (const auto& [id, peer] : _semanticNodes)
             {
@@ -872,10 +873,10 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                     region = old->second;
                 }
                 std::string text;
-                appendText(*tree, _semanticNodes, node, text);
+                appendText(*tree, _semanticNodes, node, text, true);
                 // A screen reader says by itself what changes about what has the focus, other than text it can edit.
                 const auto isHeard = id == _semanticFocus && !SemanticNodeAutomationPeer::HasText(node);
-                if (isHeard || (isNew && first && liveness != Live::eASSERTIVE))
+                if (isHeard || (isNew && first))
                 {
                     region.text = std::move(text);
                 }

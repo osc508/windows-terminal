@@ -36,6 +36,15 @@ namespace Microsoft::Console::Osc508
         eMIXED
     };
 
+    enum class HasPopup
+    {
+        eMENU,
+        eLISTBOX,
+        eTREE,
+        eGRID,
+        eDIALOG
+    };
+
     struct Selection
     {
         uint32_t anchor;
@@ -59,6 +68,7 @@ namespace Microsoft::Console::Osc508
         std::vector<std::pair<uint16_t, std::string>> custom_actions;
         std::optional<bool> selected, expanded, pressed;
         std::optional<Checked> checked;
+        std::optional<HasPopup> has_popup;
         bool busy{ false }, disabled{ false }, hidden{ false }, required{ false },
             invalid{ false }, is_protected{ false }, multiline{ false },
             multiselectable{ false }, readonly{ false };
