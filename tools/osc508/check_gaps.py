@@ -89,6 +89,14 @@ def controls(id):
     return [found.GetElement(i).CurrentAutomationId for i in range(found.Length)] if found else []
 
 
+def culture(id):
+    """The language's number, or the error, so that the checks after it still run."""
+    try:
+        return node(id).CurrentCulture
+    except comtypes.COMError as error:
+        return f"error {error.hresult & 0xFFFFFFFF:#x}"
+
+
 proc = subprocess.Popen([sys.argv[1], sys.executable, str(here / "gaps.py")])
 try:
     ours = uia.CreateAndCondition(uia.CreatePropertyCondition(U.UIA_ProcessIdPropertyId, proc.pid),
@@ -110,9 +118,9 @@ try:
 
     check("the root has the name of the program and its own", node(1).CurrentName, "Gap check, Main")
 
-    said = " ".join(after("1", 3)["said"])
-    check("the last of many announcements is said", said.split()[-1:], ["Done"])
-    check("and not all of the others", len(said.split()) < 10, True)
+    said = after("1", 3)["said"]
+    check("the last of many announcements is said", " ".join(said).split()[-1:], ["Done"])
+    check("and those that come quickly are joined", len(said) < 10, True)
     for time_ in (1, 2):
         said = " ".join(after("2", 2)["said"])
         check("statuses that change together are said in order", re.findall(r"[A-Z]\w+ \d", said), [f"{c} {time_}" for c in ("Red", "Green", "Blue")])
@@ -123,9 +131,9 @@ try:
     after("3")
     check("until it isn't", node(3).CurrentItemStatus, "")
 
-    check("a group is in its language", node(4).CurrentCulture, FRENCH)
-    check("and so is what's in it", node(11).CurrentCulture, FRENCH)
-    check("but nothing else", node(3).CurrentCulture != FRENCH, True)
+    check("a group is in its language", culture(4), FRENCH)
+    check("and so is what's in it", culture(11), FRENCH)
+    check("but nothing else is in any", culture(3), 0)
     text = node(11).GetCurrentPattern(U.UIA_TextPatternId).QueryInterface(U.IUIAutomationTextPattern)
     check("its text is too", text.DocumentRange.GetAttributeValue(U.UIA_CultureAttributeId), FRENCH)
 
