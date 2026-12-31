@@ -681,7 +681,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             _semanticTimer.Start();
         }
 
-        // The nodes that are shown: reachable, and not hidden.
+        // The nodes that are shown: all that the root leads to.
         std::unordered_map<uint32_t, winrt::com_ptr<SemanticNodeAutomationPeer>> nodes;
         std::unordered_map<uint32_t, uint32_t> parents;
         if (tree)
@@ -698,10 +698,6 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             {
                 const auto& node = *tree->get(todo.back());
                 todo.pop_back();
-                if (node.hidden)
-                {
-                    continue;
-                }
                 auto peer = SemanticNode(node.id);
                 if (!peer || !peer->Fits(node))
                 {
@@ -770,15 +766,10 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         else
         {
             // The focus is the focused node, or the item that a list which keeps the focus says is
-            // current. If it's hidden, it's the nearest node around it that isn't (§7.10, §11.2).
+            // current (§7.10, §11.2).
             auto focus = tree->focus;
-            const auto usable = _semanticNodes.contains(focus);
-            while (focus != tree->root && !_semanticNodes.contains(focus))
-            {
-                focus = _semanticParents.at(focus);
-            }
             const auto& focused = *tree->get(focus);
-            const auto active = usable && focused.active && _semanticNodes.contains(*focused.active) ? focused.active : std::nullopt;
+            const auto active = focused.active && _semanticNodes.contains(*focused.active) ? focused.active : std::nullopt;
             if (active && !focused.is_text_field())
             {
                 focus = *active;

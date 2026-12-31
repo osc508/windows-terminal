@@ -69,7 +69,7 @@ namespace Microsoft::Console::Osc508
         std::optional<bool> selected, expanded, pressed;
         std::optional<Checked> checked;
         std::optional<HasPopup> has_popup;
-        bool busy{ false }, disabled{ false }, hidden{ false }, required{ false },
+        bool busy{ false }, disabled{ false }, required{ false },
             invalid{ false }, is_protected{ false }, multiline{ false },
             multiselectable{ false }, readonly{ false };
         std::optional<double> num, min, max, step;

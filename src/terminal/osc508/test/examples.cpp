@@ -18,7 +18,7 @@ using namespace Microsoft::Console::Osc508;
 static json
 to_json(Node const& n)
 {
-    auto j = json{ { "id", n.id }, { "role", n.role }, { "children", n.children }, { "labelled_by", n.labelled_by }, { "described_by", n.described_by }, { "controls", n.controls }, { "actions", n.actions }, { "busy", n.busy }, { "disabled", n.disabled }, { "hidden", n.hidden }, { "required", n.required }, { "invalid", n.invalid }, { "protected", n.is_protected }, { "secret", n.is_protected }, { "multiline", n.multiline }, { "multiselectable", n.multiselectable }, { "readonly", n.readonly } };
+    auto j = json{ { "id", n.id }, { "role", n.role }, { "children", n.children }, { "labelled_by", n.labelled_by }, { "described_by", n.described_by }, { "controls", n.controls }, { "actions", n.actions }, { "busy", n.busy }, { "disabled", n.disabled }, { "required", n.required }, { "invalid", n.invalid }, { "protected", n.is_protected }, { "secret", n.is_protected }, { "multiline", n.multiline }, { "multiselectable", n.multiselectable }, { "readonly", n.readonly } };
     auto const put = [&](char const* name, auto const& v) { if (v) j[name] = *v; };
     put("label", n.label);
     put("value", n.value);

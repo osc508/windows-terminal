@@ -150,7 +150,7 @@ static void tables()
     auto const without = Table{ scrolled, 1 };
     expect("no header if it isn't sent", without.column_headers(21).empty() && without.column_headers().empty() && without.find(21));
 
-    /* Two header rows in a group, a hidden header, a table in a cell, and no headers at all. */
+    /* Two header rows in a group, a table in a cell, and no headers at all. */
     auto deep = Tree{};
     add(deep, 1, "table", { 2, 40 });
     add(deep, 2, "rowgroup", { 10, 20 });
@@ -169,8 +169,6 @@ static void tables()
     auto const outer = Table{ deep, 1 };
     expect("several header rows", outer.column_headers(42) == Ids{ 12, 22 } && outer.find(42)->row == 2);
     expect("a table in a cell is its own", !outer.find(52) && outer.cells.size() == 6);
-    edit(deep, 22).hidden = true;
-    expect("a hidden header isn't one", Table{ deep, 1 }.column_headers(42) == Ids{ 12 });
     auto const inner = Table{ deep, 50 };
     expect("a table without headers", inner.find(52) && inner.column_headers(52).empty() && inner.row_headers(52).empty());
     auto const parent_of = [&](uint32_t id) {

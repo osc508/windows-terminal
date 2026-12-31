@@ -268,7 +268,6 @@ namespace Microsoft::Console::Osc508
         node->pressed = flag("pressed");
         node->busy = flag("busy").value_or(false);
         node->disabled = flag("disabled").value_or(false);
-        node->hidden = flag("hidden").value_or(false);
         node->required = flag("required").value_or(false);
         node->invalid = flag("invalid").value_or(false);
         node->multiline = flag("multiline").value_or(false);

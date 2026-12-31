@@ -140,7 +140,7 @@ namespace Microsoft::Console::Osc508
             for (auto const id : node.children)
             {
                 auto const child = tree.get(id);
-                if (!child || child->hidden)
+                if (!child)
                     continue;
                 if (child->role == "row")
                     add_row(tree, *child);
@@ -177,7 +177,7 @@ namespace Microsoft::Console::Osc508
             for (auto const id : node.children)
             {
                 auto const child = tree.get(id);
-                if (!child || child->hidden)
+                if (!child)
                     continue;
                 if (is_cell(child->role))
                     found.push_back(child);

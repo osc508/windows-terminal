@@ -279,8 +279,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         return !Accepts("set_value"sv) && !Accepts("increment"sv);
     }
 
-    // What the nodes that another one refers to say, which may be hidden ones. Many nodes can refer to the
-    // same long texts, so there's a limit to what each of them copies.
+    // What the nodes that another one refers to say. Many nodes can refer to the same long texts, so there's a limit to what each of them copies.
     static constexpr size_t MaxRelatedText = 4096;
     static void appendWords(std::string& all, const std::string& text)
     {
@@ -345,7 +344,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             {
                 return;
             }
-            if (!child || child->hidden)
+            if (!child)
             {
                 continue;
             }
