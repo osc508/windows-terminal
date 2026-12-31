@@ -684,6 +684,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         // The nodes that are shown: all that the root leads to.
         std::unordered_map<uint32_t, winrt::com_ptr<SemanticNodeAutomationPeer>> nodes;
         std::unordered_map<uint32_t, uint32_t> parents;
+        std::vector<uint32_t> order; // of reading
         if (tree)
         {
             for (const auto& [id, node] : tree->nodes)
@@ -704,7 +705,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                     peer = winrt::make_self<SemanticNodeAutomationPeer>(get_weak(), node);
                 }
                 nodes.emplace(node.id, std::move(peer));
-                todo.insert(todo.end(), node.children.begin(), node.children.end());
+                order.push_back(node.id);
+                todo.insert(todo.end(), node.children.rbegin(), node.children.rend());
             }
         }
 
@@ -853,9 +855,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                 _semanticActive.reset();
             }
 
-            // Live regions. What's there when a program appears isn't news.
+            // Live regions, in the order of reading. What's there when a program appears isn't news.
             std::unordered_map<uint32_t, Spoken> live;
-            for (const auto& [id, peer] : _semanticNodes)
+            for (const auto id : order)
             {
                 const auto& node = *tree->get(id);
                 const auto liveness = node.liveness();
