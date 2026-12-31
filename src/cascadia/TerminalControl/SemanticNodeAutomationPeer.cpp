@@ -6,6 +6,7 @@
 
 #include "SemanticTextRange.h"
 #include "TermControl.h"
+#include "../../terminal/osc508/Language.hpp"
 #include "../../types/inc/CodepointWidthDetector.hpp"
 
 #include <UIAutomationCoreApi.h> // UIA_E_NOTSUPPORTED
@@ -493,6 +494,13 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         return !name || name->empty() || *name == tree.name ? tree.name : tree.name + ", " + *name;
     }
 
+    // UI Automation has no property for something that's still loading or changing. Browsers say it in
+    // AriaProperties, which XAML can't give, and screen readers don't say what's in there.
+    static hstring statusOf(const Node& node)
+    {
+        return node.busy && isEnglish() ? hstring{ RS_(L"Busy_ItemStatus") } : hstring{};
+    }
+
     void SemanticNodeAutomationPeer::RaiseNameChange(const std::string& before, const std::string& now)
     {
         RaisePropertyChangedEvent(AutomationElementIdentifiers::NameProperty(), box_value(to_hstring(before)), box_value(to_hstring(now)));
@@ -519,6 +527,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             return;
         }
+        changed(AutomationElementIdentifiers::ItemStatusProperty(), statusOf(*was), statusOf(*is));
         changed(AutomationElementIdentifiers::IsEnabledProperty(), !was->disabled, !is->disabled);
         changed(AutomationElementIdentifiers::IsDataValidForFormProperty(), !was->invalid, !is->invalid);
         // NVDA doesn't listen for that. It reads all of the states again when it's told about this one.
@@ -793,6 +802,52 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             return to_hstring(text);
         }
         return node->value.value_or("").empty() ? to_hstring(node->placeholder.value_or("")) : hstring{};
+    }
+
+    hstring SemanticNodeAutomationPeer::GetItemStatusCore() const
+    {
+        const auto node = Current();
+        return node ? statusOf(*node) : hstring{};
+    }
+
+    int32_t SemanticNodeAutomationPeer::Culture() const
+    {
+        const auto terminal = _terminal.get();
+        if (!terminal || !terminal->SemanticTree().tree)
+        {
+            return 0;
+        }
+        const auto language = to_hstring(language_of(*terminal->SemanticTree().tree, terminal->SemanticParents(), _id));
+        // A language without a country gets the usual one. Without a name it would be no language in particular.
+        const auto culture = language.empty() ? 0 : LocaleNameToLCID(language.c_str(), 0);
+        return culture == LOCALE_CUSTOM_UNSPECIFIED ? 0 : static_cast<int32_t>(culture);
+    }
+
+    int32_t SemanticNodeAutomationPeer::GetCultureCore() const
+    {
+        const auto culture = Culture();
+        return culture != 0 ? culture : AutomationPeerT::GetCultureCore();
+    }
+
+    // Such as the list of a search field. Nothing is raised when these change, because Narrator and NVDA take that
+    // for new suggestions, which the program already says something about.
+    Collections::IVectorView<AutomationPeer> SemanticNodeAutomationPeer::GetControlledPeersCore() const
+    {
+        const auto terminal = _terminal.get();
+        const auto node = Current();
+        if (!terminal || !node || node->controls.empty())
+        {
+            return nullptr;
+        }
+        std::vector<AutomationPeer> peers;
+        for (const auto id : node->controls)
+        {
+            if (const auto peer = terminal->SemanticNode(id))
+            {
+                peers.emplace_back(*peer);
+            }
+        }
+        return peers.empty() ? nullptr : winrt::single_threaded_vector(std::move(peers)).GetView();
     }
 
     // UI Automation has no property for a field that takes several lines. Browsers say it in AriaProperties,
@@ -1368,6 +1423,13 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     {
         const auto node = _node.get();
         return node ? to_hstring(node->CustomAction(_id).value_or("")) : hstring{};
+    }
+
+    int32_t SemanticActionAutomationPeer::GetCultureCore() const
+    {
+        const auto node = _node.get();
+        const auto culture = node ? node->Culture() : 0;
+        return culture != 0 ? culture : AutomationPeerT::GetCultureCore();
     }
 
     bool SemanticActionAutomationPeer::IsContentElementCore() const

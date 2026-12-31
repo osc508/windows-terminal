@@ -173,6 +173,10 @@
     <value>toggle switch</value>
     <comment>The type of a control that turns something on or off, in the tree a program sends to screen readers. Lowercase, and the words that Windows uses for its own switches. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
   </data>
+  <data name="Busy_ItemStatus" xml:space="preserve">
+    <value>busy</value>
+    <comment>Says that an element is still loading or changing, in the tree a program sends to screen readers. Lowercase. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
   <data name="MenuButton_ControlType" xml:space="preserve">
     <value>menu button</value>
     <comment>The type of a button that opens a menu, in the tree a program sends to screen readers. Lowercase. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>

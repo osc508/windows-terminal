@@ -1,10 +1,11 @@
 // Copyright (c) 2026 Henry Catalini Smith.
 // Licensed under the MIT license.
 
-/* Checks Bounds.hpp, GroupText.hpp, Numbers.hpp, Roles.hpp, Table.hpp and TextUnits.hpp. Builds anywhere: c++ -std=c++20 units.cpp && ./a.out */
+/* Checks Bounds.hpp, GroupText.hpp, Language.hpp, Numbers.hpp, Roles.hpp, Table.hpp and TextUnits.hpp. Builds anywhere: c++ -std=c++20 units.cpp && ./a.out */
 
 #include "../Bounds.hpp"
 #include "../GroupText.hpp"
+#include "../Language.hpp"
 #include "../Numbers.hpp"
 #include "../Roles.hpp"
 #include "../Table.hpp"
@@ -189,8 +190,31 @@ static void tables()
     expect("no table", Table{ odd, 2 }.cells.empty() && Table{ odd, 9 }.cells.empty());
 }
 
+static void languages()
+{
+    auto tree = Tree{};
+    auto const add = [&](uint32_t id, std::optional<std::string> lang) {
+        auto node = std::make_shared<Node>();
+        node->id = id;
+        node->lang = std::move(lang);
+        tree.nodes[id] = std::move(node);
+    };
+    add(1, "sv");
+    add(2, std::nullopt);
+    add(3, "fr-CA");
+    add(4, "");
+    add(5, std::nullopt);
+    auto const parents = std::unordered_map<uint32_t, uint32_t>{ { 2, 1 }, { 3, 2 }, { 4, 3 } };
+    expect("its own language", language_of(tree, parents, 3) == "fr-CA");
+    expect("the language of what it's in", language_of(tree, parents, 2) == "sv");
+    expect("an empty language is none", language_of(tree, parents, 4) == "fr-CA");
+    expect("no language", language_of(tree, parents, 5).empty());
+    expect("a node that isn't there", language_of(tree, parents, 9).empty());
+}
+
 int main()
 {
+    languages();
     bounds();
     tables();
 

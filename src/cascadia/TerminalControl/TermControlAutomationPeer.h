@@ -59,6 +59,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         // Reports the text that was kept quiet, once it's clear that no tree replaces it. Only used on the UI thread.
         void CatchUpWithScreenText();
         const ::Microsoft::Terminal::Core::Terminal::SemanticTree& SemanticTree() const noexcept { return _semanticTree; }
+        // What each of its nodes is in.
+        const std::unordered_map<uint32_t, uint32_t>& SemanticParents() const noexcept { return _semanticParents; }
         winrt::com_ptr<SemanticNodeAutomationPeer> SemanticNode(uint32_t id) const;
         winrt::com_ptr<SemanticNodeAutomationPeer> SemanticParent(uint32_t id) const;
         uint32_t SemanticFocus() const noexcept { return _semanticFocus; }

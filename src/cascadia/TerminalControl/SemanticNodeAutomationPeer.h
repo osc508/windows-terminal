@@ -61,6 +61,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         hstring GetClassNameCore() const;
         hstring GetNameCore() const;
         hstring GetHelpTextCore() const;
+        hstring GetItemStatusCore() const;
+        int32_t GetCultureCore() const;
+        Windows::Foundation::Collections::IVectorView<Windows::UI::Xaml::Automation::Peers::AutomationPeer> GetControlledPeersCore() const;
         hstring GetLocalizedControlTypeCore() const;
         Windows::UI::Xaml::Automation::Peers::AutomationLandmarkType GetLandmarkTypeCore() const;
         hstring GetLocalizedLandmarkTypeCore() const;
@@ -122,6 +125,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         // The name of one of the node's custom actions, or nothing if the program can't be asked to do it.
         std::optional<std::string> CustomAction(uint16_t id) const;
         winrt::hstring CustomActionId(uint16_t id) const;
+        // The number that Windows has for the node's language, or 0 if there's none.
+        int32_t Culture() const;
         void SetNumber(double value) const;
         bool IsNumberReadOnly() const;
 
@@ -162,6 +167,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         hstring GetAutomationIdCore() const;
         hstring GetClassNameCore() const;
         hstring GetNameCore() const;
+        int32_t GetCultureCore() const;
         bool IsContentElementCore() const;
         bool IsControlElementCore() const;
         bool IsEnabledCore() const;

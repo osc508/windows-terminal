@@ -145,6 +145,13 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             return box_value(_peer->IsReadOnly());
         }
+        if (attribute == UIA_CultureAttributeId)
+        {
+            if (const auto culture = _peer->Culture(); culture != 0)
+            {
+                return box_value(culture);
+            }
+        }
         // COR_E_NOTSUPPORTED. See XamlUiaTextRange::GetAttributeValue() for why it has to be this one.
         winrt::throw_hresult(static_cast<HRESULT>(0x80131515L));
     }
