@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Checks the roles that UI Automation has no control type for: regions, alerts, logs, timers, notes, figures and code. Only a
-word of their own says what they are. It also checks that a timer and a log stay quiet when they change, and that an alert doesn't.
+word of their own says what they are. It also checks that their text is an element inside them, that a timer and a log stay quiet
+when they change, and that an alert doesn't.
 
     pip install comtypes
     python check_roles.py path/to/WindowsTerminal.exe
@@ -72,6 +73,13 @@ def value(id):
     return pattern.QueryInterface(U.IUIAutomationValuePattern).CurrentValue if pattern else None
 
 
+def text_in(id):
+    """The text that the terminal put into an element: its name and control type, and whether the element has it as a value as well."""
+    e = node(id ^ 0x80000000)
+    parent = e and uia.RawViewWalker.GetParentElement(e).CurrentAutomationId
+    return e and (e.CurrentName, e.CurrentControlType == U.UIA_TextControlTypeId, parent == f"osc508-{id}", value(id))
+
+
 def inside(id, view="Control"):
     """The ids of what a screen reader finds directly inside it, going from one to the next."""
     walker = getattr(uia, f"{view}ViewWalker")
@@ -133,27 +141,33 @@ try:
     # node() looks in the control view, which is the one that screen readers use.
     check("a region without a name is left out", node(5), None)
     check("and what's in it is in its place, like what's in a figure without a name", inside(1),
-          [2, 3, 6, 7, 8, 9, 10, 11, 13, 16, 17, 18, 19, 20, 22, 23])
+          [2, 3, 6, 7, 8, 9, 10, 11, 13, 16, 17, 18, 19, 20, 22, 23, 24])
     region = uia.RawViewWalker.GetParentElement(node(6))
     check("it's only a group, and no landmark", (region.CurrentAutomationId, region.CurrentLocalizedControlType, landmark(region)), ("osc508-5", "group", (0, "")))
-    check("an alert says so, and that it's urgent", about(7), ("Disk almost full", "group", "alert", ASSERTIVE))
-    check("a log says so, and that it isn't urgent", (about(8), value(8)), (("Output", "group", "log", POLITE), "one"))
-    check("one without a name can still be read", (about(22), value(22)), (("", "group", "log", POLITE), "one"))
-    check("a timer says so", (about(9), value(9)), (("Time left", "group", "timer", OFF), "1:00"))
-    check("one without a name still has its time", (about(10), value(10)), (("", "group", "timer", OFF), "1:00"))
+    check("an alert says so, and that it's urgent", about(7), ("", "group", "alert", ASSERTIVE))
+    check("and its text is in it", (text_in(7), inside(7)), (("Disk almost full", True, True, None), [7 ^ 0x80000000]))
+    check("a log says so, and that it isn't urgent", (about(8), text_in(8)), (("Output", "group", "log", POLITE), ("one", True, True, None)))
+    check("one without a name can still be read", (about(22), text_in(22)), (("", "group", "log", POLITE), ("one", True, True, None)))
+    check("a timer says so", (about(9), text_in(9)), (("Time left", "group", "timer", OFF), ("1:00", True, True, None)))
+    check("one without a name still has its time", (about(10), text_in(10)), (("", "group", "timer", OFF), ("1:00", True, True, None)))
+    check("a note without a text of its own only has what the program put into it", inside(11), [12])
     check("a note says so", about(11), ("Tip", "group", "note", OFF))
-    check("one without a name can still be read", (about(23), value(23)), (("", "group", "note", OFF), "Saved copies stay"))
+    check("one without a name can still be read", (about(23), text_in(23)), (("", "group", "note", OFF), ("Saved copies stay", True, True, None)))
     check("a figure says so", about(13), ("Chart", "group", "figure", OFF))
     check("code says so, and what it is", (about(17), value(17)), (("make test", "text", "code", OFF), None))
     check("code with a name has both", (about(18), value(18)), (("Command", "text", "code", OFF), "make"))
     check("code to move through isn't also its own name", (about(19), bool(node(19).GetCurrentPattern(U.UIA_TextPatternId))), (("", "text", "code", OFF), True))
+    check("a list item without a name has the words of a note in it once", node(25).CurrentName, "Update Back up first")
+    check("so they're left out of the note, which is still there", (inside(25), inside(27)), ([27], []))
+    check("a log with a name in an item only gives it that name", node(28).CurrentName, "Errors")
+    check("so its text is still in it", (inside(28), text_in(29)), ([29], ("none", True, True, None)))
     check("only regions are landmarks", {landmark(node(id)) for id in (1, 2, 7, 8, 9, 11, 13, 17) if node(id)}, {(0, "")})
 
     handler = Events()
     uia.AddNotificationEventHandler(window, U.TreeScope_Subtree, None, handler)
     time.sleep(1)
     check("nothing is announced when a second passes and a log gets longer", [after(ord("T")) for _ in range(3)], [[], [], []])
-    check("though both changed", (value(9), value(8)), ("0:57", "one\nmore\nmore\nmore"))
+    check("though both changed", (text_in(9)[0], text_in(8)[0]), ("0:57", "one\nmore\nmore\nmore"))
     check("an alert is announced when it changes", after(ord("A")), ["Disk full"])
 finally:
     uia.RemoveAllEventHandlers()

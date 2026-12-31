@@ -1,9 +1,10 @@
 // Copyright (c) 2026 Henry Catalini Smith.
 // Licensed under the MIT license.
 
-/* Checks Bounds.hpp, Numbers.hpp, Roles.hpp, Table.hpp and TextUnits.hpp. Builds anywhere: c++ -std=c++20 units.cpp && ./a.out */
+/* Checks Bounds.hpp, GroupText.hpp, Numbers.hpp, Roles.hpp, Table.hpp and TextUnits.hpp. Builds anywhere: c++ -std=c++20 units.cpp && ./a.out */
 
 #include "../Bounds.hpp"
+#include "../GroupText.hpp"
 #include "../Numbers.hpp"
 #include "../Roles.hpp"
 #include "../Table.hpp"
@@ -294,6 +295,49 @@ int main()
     expect("which it is by default", is_log_by_default(clock));
     clock.live = Live::eOFF;
     expect("but not when the program says how live it is", !is_log_by_default(clock));
+
+    {
+        auto tree = std::make_shared<Tree>();
+        auto const add = [&](uint32_t id, char const* role, std::optional<std::string> label, std::optional<std::string> value) -> Node& {
+            auto node = std::make_shared<Node>();
+            node->id = id;
+            node->role = role;
+            node->label = std::move(label);
+            node->value = std::move(value);
+            auto& result = *node;
+            tree->nodes[id] = std::move(node);
+            return result;
+        };
+        tree->root = 1;
+        tree->focus = 2;
+        add(1, "group", {}, {}).children = { 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+        add(2, "log", "Focused", "one");
+        add(3, "group", {}, "x");
+        add(4, "status", {}, "Saved");
+        add(5, "code", {}, "make");
+        add(6, "timer", {}, "");
+        add(7, "log", {}, "one").sel = Selection{ 0, 0 };
+        add(8, "note", {}, "x").actions = { "focus" };
+        add(9, "alert", {}, {});
+        add(10, "note", {}, "x");
+        add(group_text_id(10), "button", {}, {});
+        expect("without a text to move it's the same tree", with_group_text(tree) == tree);
+        expect("nor is there one without a tree", !with_group_text(nullptr));
+
+        add(9, "alert", {}, "Disk full");
+        add(11, "log", "Output", "one").children = { 12 };
+        add(12, "link", "More", {});
+        auto const moved = with_group_text(tree);
+        auto const& alert = *moved->get(9);
+        auto const& log = *moved->get(11);
+        expect("a text that can be moved makes another tree", moved != tree && moved->nodes.size() == tree->nodes.size() + 2);
+        expect("the one that was sent keeps it", tree->get(9)->value == "Disk full" && tree->get(9)->children.empty());
+        expect("the text of an alert is in it", !alert.value && group_text(*moved, alert) && group_text(*moved, alert)->value == "Disk full");
+        expect("that of a log comes before what else is in it", log.children == Ids{ group_text_id(11), 12 } && log.label == "Output" && !log.value);
+        for (auto const id : { 2u, 3u, 4u, 5u, 6u, 7u, 8u, 10u })
+            expect("the others are as they were", moved->nodes.at(id) == tree->nodes.at(id) && !group_text(*moved, *moved->get(id)));
+        expect("and doing it again changes nothing", with_group_text(moved) == moved);
+    }
 
     std::printf("%d failed\n", failures);
     return failures ? 1 : 0;

@@ -131,6 +131,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         std::string _takeMove(const ::Microsoft::Console::Osc508::Tree* before);
 
         ::Microsoft::Terminal::Core::Terminal::SemanticTree _semanticTree;
+        std::shared_ptr<const ::Microsoft::Console::Osc508::Tree> _semanticTreeSent; // as the program sent it
         std::unordered_map<uint32_t, winrt::com_ptr<SemanticNodeAutomationPeer>> _semanticNodes; // the ones that are shown
         std::unordered_map<uint32_t, uint32_t> _semanticParents;
         std::unordered_map<uint32_t, Spoken> _semanticLive;

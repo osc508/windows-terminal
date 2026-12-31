@@ -653,7 +653,12 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             return;
         }
 
-        const auto before = std::exchange(_semanticTree, control->_core->TakeSemanticTree());
+        auto next = control->_core->TakeSemanticTree();
+        // This also runs when the program hasn't sent anything new. Then the tree has to stay the same one.
+        const auto isSame = next.tree == _semanticTreeSent;
+        _semanticTreeSent = next.tree;
+        next.tree = isSame ? _semanticTree.tree : with_group_text(next.tree);
+        const auto before = std::exchange(_semanticTree, std::move(next));
         const auto& tree = _semanticTree.tree;
 
         // This asks again for a tree that didn't come.

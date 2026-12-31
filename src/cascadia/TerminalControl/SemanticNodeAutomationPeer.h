@@ -8,6 +8,7 @@
 #pragma once
 
 #include "TermControlAutomationPeer.h"
+#include "../../terminal/osc508/GroupText.hpp"
 #include "../../terminal/osc508/Numbers.hpp"
 #include "../../terminal/osc508/Roles.hpp"
 #include "../../terminal/osc508/Table.hpp"

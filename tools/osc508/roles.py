@@ -38,6 +38,7 @@ nodes = [
     {"id": 20, "role": "region", "labelled_by": [21], "children": [21]},
     plain_log,
     {"id": 23, "role": "note", "value": "Saved copies stay"},
+    {"id": 24, "role": "list", "label": "Steps", "children": [25, 28]},
 ]
 inside = [
     {"id": 4, "role": "button", "label": "Retry", "actions": ["click"]},
@@ -46,6 +47,11 @@ inside = [
     {"id": 14, "role": "button", "label": "Zoom", "actions": ["click"]},
     {"id": 16, "role": "button", "label": "Pan", "actions": ["click"]},
     {"id": 21, "role": "text", "label": "Queue"},
+    {"id": 25, "role": "listitem", "children": [26, 27]},
+    {"id": 26, "role": "text", "label": "Update"},
+    {"id": 27, "role": "note", "value": "Back up first"},
+    {"id": 28, "role": "listitem", "children": [29]},
+    {"id": 29, "role": "log", "label": "Errors", "value": "none"},
 ]
 buttons = [2, 4, 6, 12, 14, 16]
 focus = 0

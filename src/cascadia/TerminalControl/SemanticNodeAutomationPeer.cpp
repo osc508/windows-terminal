@@ -308,7 +308,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             if (const auto node = tree.get(id))
             {
-                if (const auto& text = node->label ? node->label : node->value)
+                const auto inside = node->label ? nullptr : group_text(tree, *node);
+                if (const auto& text = inside ? inside->value : node->label ? node->label : node->value)
                 {
                     appendWords(all, *text);
                 }
@@ -751,8 +752,10 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             return false;
         }
         // A generic node only holds others together, unless it has something to say. So does a row.
+        const auto terminal = _terminal.get();
         const auto node = Current();
-        return (_type != AutomationControlType::Group && _role != "row") || !GetNameCore().empty() || (node && is_group_with_value(*node));
+        return (_type != AutomationControlType::Group && _role != "row") || !GetNameCore().empty() ||
+               (node && (is_group_with_value(*node) || group_text(*terminal->SemanticTree().tree, *node)));
     }
 
     // Whether it's text that is already in the name of the list item it's in. Browsers leave that out too, or
@@ -765,15 +768,20 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             return false;
         }
-        // What only holds others together doesn't count. Anything else around the text, such as a button
-        // without a name, still needs it.
+        const auto& tree = *terminal->SemanticTree().tree;
+        // What only holds others together doesn't count, nor does a note without a name, or another group that
+        // got a text element of its own. Those words are in the item's name too. Anything else around the text,
+        // such as a button without a name, still needs it.
+        const auto holdsOnly = [&](const SemanticNodeAutomationPeer& peer) {
+            const auto group = peer.Current();
+            return !peer.IsControlElementCore() || (group && group_text(tree, *group) && peer.GetNameCore().empty());
+        };
         auto around = terminal->SemanticParent(_id);
-        while (around && !around->IsControlElementCore())
+        while (around && holdsOnly(*around))
         {
             around = terminal->SemanticParent(around->_id);
         }
         const auto item = around ? around->Current() : nullptr;
-        const auto& tree = *terminal->SemanticTree().tree;
         // A name that got too long may have been cut before this text, at most three bytes short of the limit.
         return item && isNamedByContents(tree, *item) && NameOf(tree, *item).value_or("").size() + 3 < MaxRelatedText;
     }
