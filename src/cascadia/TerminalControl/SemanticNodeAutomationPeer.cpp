@@ -163,7 +163,8 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             { "tab", AutomationControlType::TabItem },
             { "table", AutomationControlType::Table },
             { "tablist", AutomationControlType::Tab },
-            { "tabpanel", AutomationControlType::Pane },
+            // Not a pane, as in browsers, because NVDA leaves out what a pane is called.
+            { "tabpanel", AutomationControlType::Group },
             { "terminal", AutomationControlType::Document },
             { "text", AutomationControlType::Text },
             { "textbox", AutomationControlType::Edit },

@@ -153,7 +153,7 @@ try:
     # node() looks in the control view, which is the one that screen readers use.
     check("a region without a name is left out", node(5), None)
     check("and what's in it is in its place, like what's in a figure without a name", inside(1),
-          [2, 3, 6, 7, 8, 9, 10, 11, 13, 16, 17, 18, 19, 20, 22, 23, 24, 40, 41, 42, 45])
+          [2, 3, 6, 7, 8, 9, 10, 11, 13, 16, 17, 18, 19, 20, 22, 23, 24, 40, 41, 42, 45, 47])
     region = uia.RawViewWalker.GetParentElement(node(6))
     check("it's only a group, and no landmark", (region.CurrentAutomationId, region.CurrentLocalizedControlType, landmark(region)), ("osc508-5", "group", (0, "")))
     check("an alert says so, and that it's urgent", about(7), ("", "group", "alert", ASSERTIVE))
@@ -187,6 +187,7 @@ try:
     check("a status inside a live log is announced once", after(ord("U")), ["50%"])
 
     page = node(46)
+    check("a tab panel is a group with a name, which NVDA says, unlike a pane's", (about(47), inside(47)), (("Editor", "group", "group", OFF), [48]))
     check("only what the program would do is offered", (pattern(page, "Window"), pattern(node(45), "Scroll")), (None, None))
     pattern(node(45), "Window").Close()
     check("closing a dialog dismisses it", asked(45, 11), True)

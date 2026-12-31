@@ -44,6 +44,7 @@ nodes = [
     {"id": 41, "role": "button", "label": "Rename", "has_popup": "dialog", "actions": ["click"]},
     {"id": 42, "role": "log", "label": "Uploads", "live": "polite", "children": [43, 44]},
     {"id": 45, "role": "dialog", "label": "Help", "actions": ["dismiss"], "children": [46]},
+    {"id": 47, "role": "tabpanel", "label": "Editor", "children": [48]},
 ]
 inside = [
     {"id": 4, "role": "button", "label": "Retry", "actions": ["click"]},
@@ -61,8 +62,9 @@ inside = [
     upload,
     {"id": 46, "role": "document", "label": "Keys", "value": "j is down", "actions": ["scroll_down", "show_context_menu"],
      "custom_actions": [{"id": 7, "label": "Copy"}, {"id": 9, "label": "Print"}]},
+    {"id": 48, "role": "button", "label": "Tab size", "actions": ["click"]},
 ]
-buttons = [2, 4, 6, 12, 14, 16, 40, 41]
+buttons = [2, 4, 6, 12, 14, 16, 40, 41, 48]
 focus = 0
 
 
