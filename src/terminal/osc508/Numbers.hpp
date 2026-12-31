@@ -48,16 +48,18 @@ namespace Microsoft::Console::Osc508
         return error == std::errc{} && rest == end && std::isfinite(number) ? std::optional{ number } : std::nullopt;
     }
 
-    inline bool is_spin_button(Node const& node) noexcept
+    /* Whether its number is its value in text too. JAWS doesn't say the number of these otherwise. It does for
+     * a slider or a progress bar. */
+    inline bool is_number_in_field(Node const& node) noexcept
     {
-        return node.role == "spinbutton" && node.num;
+        return (node.role == "spinbutton" || node.role == "separator" || node.role == "scrollbar") && node.num;
     }
 
-    /* What the value is in words. A spin button is a field with a number in it, so without words of its own
+    /* What the value is in words. A spin button, splitter or scroll bar has a number, so without words of its own
      * it's the number. */
     inline std::optional<std::string> value_text(Node const& node)
     {
-        return !node.value && is_spin_button(node) ? plain_number(*node.num) : node.value;
+        return !node.value && is_number_in_field(node) ? plain_number(*node.num) : node.value;
     }
 
 } // namespace Microsoft::Console::Osc508

@@ -289,12 +289,16 @@ int main()
     number.num = 7;
     number.role = "slider";
     expect("a slider's number isn't its value", !value_text(number));
+    number.role = "separator";
+    expect("a splitter's number is", value_text(number) == "7");
+    number.role = "scrollbar";
+    expect("and so is a scroll bar's", value_text(number) == "7");
     number.role = "spinbutton";
     expect("a spin button's number is", value_text(number) == "7");
     number.value = "7 in the morning";
     expect("unless it has words for it", value_text(number) == "7 in the morning");
     number.num.reset();
-    expect("and without a number it's the words", value_text(number) == "7 in the morning" && !is_spin_button(number));
+    expect("and without a number it's the words", value_text(number) == "7 in the morning" && !is_number_in_field(number));
 
     for (auto const& [role, expected] : std::vector<std::pair<char const*, RoleWord>>{
              { "alert", RoleWord::eALERT }, { "log", RoleWord::eLOG }, { "timer", RoleWord::eTIMER }, { "note", RoleWord::eNOTE }, { "figure", RoleWord::eFIGURE }, { "code", RoleWord::eCODE }, { "group", RoleWord::eNONE }, { "status", RoleWord::eNONE }, { "text", RoleWord::eNONE } })

@@ -536,7 +536,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             RaisePropertyChangedEvent(AutomationElementIdentifiers::IsEnabledProperty(), box_value(!is->disabled), box_value(!is->disabled));
         }
-        // Not for a spin button's number, because Narrator would say it twice, for this and for RangeValue.
+        // Not for the number of a spin button, splitter or scroll bar, because Narrator would say it twice, for this and for RangeValue.
         if (was->value && is->value)
         {
             changed(ValuePatternIdentifiers::ValueProperty(), to_hstring(*was->value), to_hstring(*is->value));
@@ -659,9 +659,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             offered = Accepts("scroll_into_view"sv);
             break;
         case PatternInterface::Value:
-            // JAWS doesn't say the number of a spin button that only has RangeValue. Chromium gives it both too.
+            // JAWS doesn't say the number of a spin button, splitter or scroll bar that only has RangeValue. Chromium gives it both too.
             // A value that's already the name would be said twice.
-            offered = node->is_text_field() || is_spin_button(*node) || (!HasText(*node) && node->value && (node->label || !node->labelled_by.empty() || is_group_with_value(*node)));
+            offered = node->is_text_field() || is_number_in_field(*node) || (!HasText(*node) && node->value && (node->label || !node->labelled_by.empty() || is_group_with_value(*node)));
             break;
         // Screen readers get the headers of a cell from these.
         case PatternInterface::Grid:
@@ -1230,7 +1230,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     bool SemanticNodeAutomationPeer::IsReadOnly() const
     {
         const auto node = Current();
-        if (node && is_spin_button(*node))
+        if (node && is_number_in_field(*node))
         {
             return IsNumberReadOnly();
         }
@@ -1245,7 +1245,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
     void SemanticNodeAutomationPeer::SetValue(const hstring& value) const
     {
-        if (const auto node = Current(); node && is_spin_button(*node))
+        if (const auto node = Current(); node && is_number_in_field(*node))
         {
             const auto number = parse_number(to_string(value));
             if (!number)
