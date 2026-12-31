@@ -235,6 +235,35 @@ check_actions()
     return failed;
 }
 
+/* A value keeps its newlines and tabs where it can have them (§9.3). */
+static int
+check_lines()
+{
+    auto failed = 0;
+    auto const expect = [&](std::string const& fields, char const* want) {
+        auto session = Session{};
+        session.set_key_source(test_key);
+        session.set_mode(2508, true, false, 0);
+        session.set_mode(2510, true, false, 0);
+        /* {"full":true,"seq":1,"root":1,"focus":1,"name":"t","nodes":[{"id":1,"actions":["set_value"],<fields>}]} */
+        auto const osc = "t=update:f=1:k=12345.54321.33333;" + fields;
+        session.sequence(osc, osc.size() + 7, 0);
+        auto const got = session.set_value(1, "a\x1b\n\tb");
+        if (got == "\x1b]508;t=action:node=1:do=set_value;" + std::string{ want } + "\x1b\\" &&
+            session.set_value(1, std::numeric_limits<double>::infinity()).empty())
+            return;
+        std::printf("FAIL lines: %s (got %s)\n", fields.c_str(), json(got).dump().c_str());
+        ++failed;
+    };
+    auto const ab = "eyJ2YWx1ZSI6ImFiIn0", lines = "eyJ2YWx1ZSI6ImFcblx0YiJ9"; /* {"value":"ab"} and {"value":"a\n\tb"} */
+    expect("eyJmdWxsIjp0cnVlLCJzZXEiOjEsInJvb3QiOjEsImZvY3VzIjoxLCJuYW1lIjoidCIsIm5vZGVzIjpbeyJpZCI6MSwiYWN0aW9ucyI6WyJzZXRfdmFsdWUiXSwicm9sZSI6InRleHRib3gifV19", ab); /* "role":"textbox" */
+    expect("eyJmdWxsIjp0cnVlLCJzZXEiOjEsInJvb3QiOjEsImZvY3VzIjoxLCJuYW1lIjoidCIsIm5vZGVzIjpbeyJpZCI6MSwiYWN0aW9ucyI6WyJzZXRfdmFsdWUiXSwicm9sZSI6InRleHRib3giLCJtdWx0aWxpbmUiOnRydWV9XX0", lines); /* "role":"textbox","multiline":true */
+    expect("eyJmdWxsIjp0cnVlLCJzZXEiOjEsInJvb3QiOjEsImZvY3VzIjoxLCJuYW1lIjoidCIsIm5vZGVzIjpbeyJpZCI6MSwiYWN0aW9ucyI6WyJzZXRfdmFsdWUiXSwicm9sZSI6ImRvY3VtZW50In1dfQ", lines); /* "role":"document" */
+    expect("eyJmdWxsIjp0cnVlLCJzZXEiOjEsInJvb3QiOjEsImZvY3VzIjoxLCJuYW1lIjoidCIsIm5vZGVzIjpbeyJpZCI6MSwiYWN0aW9ucyI6WyJzZXRfdmFsdWUiXSwicm9sZSI6ImNvZGUifV19", lines); /* "role":"code" */
+    expect("eyJmdWxsIjp0cnVlLCJzZXEiOjEsInJvb3QiOjEsImZvY3VzIjoxLCJuYW1lIjoidCIsIm5vZGVzIjpbeyJpZCI6MSwiYWN0aW9ucyI6WyJzZXRfdmFsdWUiXSwicm9sZSI6ImxvZyJ9XX0", lines); /* "role":"log" */
+    return failed;
+}
+
 /* Each session has a key of its own, and nothing counts without it. */
 static int
 check_keys()
@@ -336,7 +365,7 @@ int main(int argc, char* argv[])
         return 2;
     auto updates = std::ifstream{ argv[1] }, messages = std::ifstream{ argv[2] };
     auto const u = json::parse(updates), m = json::parse(messages);
-    auto const failed = check_updates(u) + check_messages(m) + check_actions() + check_names() + check_states() + check_keys();
+    auto const failed = check_updates(u) + check_messages(m) + check_actions() + check_names() + check_states() + check_lines() + check_keys();
     std::printf("%zu updates, %zu messages, %d failed\n", u.size(), m.size(), failed);
     return failed ? 1 : 0;
 }

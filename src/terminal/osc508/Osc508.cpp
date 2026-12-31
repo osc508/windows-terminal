@@ -51,6 +51,12 @@ namespace Microsoft::Console::Osc508
                (role == "combobox" && (value || sel) && !readonly);
     }
 
+    bool
+    Node::has_lines() const noexcept
+    {
+        return multiline || role == "document" || role == "code" || role == "log";
+    }
+
     Live
     Node::liveness() const noexcept
     {
@@ -347,7 +353,7 @@ namespace Microsoft::Console::Osc508
         if (node->is_protected)
             node->sel.reset();
         else if (auto const& value = field(v, "value"); value.is_string())
-            node->value = clean(value.get<std::string>(), k_max_value, node->multiline || node->role == "document" || node->role == "code" || node->role == "log");
+            node->value = clean(value.get<std::string>(), k_max_value, node->has_lines());
         return node;
     }
 
@@ -651,7 +657,7 @@ namespace Microsoft::Console::Osc508
         for (auto i = size_t{ 0 }; i < value.size(); ++i)
         {
             auto const ch = uint8_t(value[i]);
-            if ((ch < 0x20 && !(node->multiline && (ch == '\n' || ch == '\t'))) || ch == 0x7f)
+            if ((ch < 0x20 && !(node->has_lines() && (ch == '\n' || ch == '\t'))) || ch == 0x7f)
                 continue;
             if (ch == 0xc2 && i + 1 < value.size() && uint8_t(value[i + 1]) < 0xa0)
             {
@@ -667,6 +673,9 @@ namespace Microsoft::Console::Osc508
     Session::set_value(uint32_t id,
                        double value) const
     {
+        /* JSON can't say these. */
+        if (!std::isfinite(value))
+            return {};
         return action(id, "set_value"sv, 0, json::object({ { "num", value } }).dump());
     }
 

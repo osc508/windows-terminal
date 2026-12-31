@@ -79,6 +79,8 @@ namespace Microsoft::Console::Osc508
         std::optional<std::array<int, 4>> bounds;
 
         bool is_text_field() const noexcept;
+        /* Whether the value can have newlines and tabs (§12.1). */
+        bool has_lines() const noexcept;
         Live liveness() const noexcept;
     };
 
