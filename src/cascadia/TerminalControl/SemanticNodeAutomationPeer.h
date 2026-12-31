@@ -131,6 +131,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         // Which word says what it is, if its control type doesn't.
         ::Microsoft::Console::Osc508::RoleWord _roleWord() const;
         com_array<Windows::UI::Xaml::Automation::Provider::IRawElementProviderSimple> _providers(const std::vector<uint32_t>& ids) const;
+        bool _isInItemName() const;
 
         winrt::weak_ref<TermControlAutomationPeer> _terminal;
         uint32_t _id;

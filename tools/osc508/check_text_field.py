@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks what UI Automation says about text fields, such as whether one takes several lines, and about switches, radio
-buttons and paragraphs.
+buttons, paragraphs and lists.
 
     pip install comtypes
     python check_text_field.py path/to/WindowsTerminal.exe
@@ -22,7 +22,7 @@ from comtypes.gen import UIAutomationClient as U  # noqa: E402
 
 uia = comtypes.client.CreateObject(U.CUIAutomation8, interface=U.IUIAutomation5)
 here = pathlib.Path(__file__).resolve().parent
-KINDS = {U.UIA_IsDataValidForFormPropertyId: "valid", U.UIA_IsEnabledPropertyId: "enabled"}
+KINDS = {U.UIA_IsDataValidForFormPropertyId: "valid", U.UIA_IsEnabledPropertyId: "enabled", U.UIA_NamePropertyId: "name"}
 failures = 0
 events = []  # the element's name, which property changed, and what it is now
 
@@ -102,6 +102,12 @@ def text(id):
     return (e.CurrentName, e.CurrentControlType == U.UIA_TextControlTypeId)
 
 
+def item(id):
+    """Name, whether it's a list item, its position, and how many there are."""
+    e = node(id).QueryInterface(U.IUIAutomationElement4)
+    return (e.CurrentName, e.CurrentControlType == U.UIA_ListItemControlTypeId, e.CurrentPositionInSet, e.CurrentSizeOfSet)
+
+
 def valid(id):
     """Whether what's in it is valid, and its help text."""
     e = node(id)
@@ -165,7 +171,7 @@ try:
     check("and is what its group has selected", selected(10), ["Dark"])
     # node() looks in the control view, which is the one that screen readers use.
     check("a paragraph that only holds others together is left out", node(13), None)
-    everything = [*range(2, 11), 20, 21, 22, 14, 15, 16, 17, 50]
+    everything = [*range(2, 11), 20, 21, 22, 14, 15, 16, 17, 50, 19]
     check("and what's in it is in its place, in order", inside(1), everything)
     check("also in the content view", inside(1, "Content"), everything)
     check("the words before a link are text", text(20), ("You can ", True))
@@ -176,6 +182,14 @@ try:
     check("a list item has what's in its paragraph", inside(30), [32, 33])
     check("and so does a cell", inside(41), [43, 44])
     check("a live paragraph's text is still there", text(50), ("Synced", True))
+    check("a list item without a label is called what's in it", item(65), ("Dark mode", True, 2, 4))
+    check("also when there's a list in it", item(60), ("Sync is faster Only changed notes are sent", True, 1, 4))
+    check("and so is an item in that list", item(63), ("Only changed notes are sent", True, 1, 1))
+    check("or a link in it", item(67), ("See the guide", True, 3, 4))
+    check("one with a label is called that", item(71), ("Search", True, 4, 4))
+    for view in ("Control", "Content"):
+        check(f"text that's in the item's name isn't read again ({view})", [inside(id, view) for id in (65, 60, 63, 67)], [[], [62], [], [70]])
+        check(f"but text that isn't in it is still there ({view})", inside(71, view), [72])
     check("what's in a field is valid until the program says it isn't", valid(2), (True, ""))
     handler = Events()
     uia.AddPropertyChangedEventHandlerNativeArray(window, U.TreeScope_Subtree, None, handler, (ctypes.c_int * len(KINDS))(*KINDS), len(KINDS))
@@ -186,6 +200,10 @@ try:
     check("then it isn't, and the help text says why", valid(2), (False, "Enter a summary"))
     check("and it says that it changed, while it has the focus", changes("valid"), [("Summary", False)])
     check("and that it's enabled, which it was already, for NVDA", changes("enabled"), [("Summary", True)])
+    press(ord("T"))
+    now = "Sync is instant Only changed notes are sent"
+    check("a change in the text of a list item changes the item's name", until(lambda: (now, now) in changes("name")), True)
+    check("which is what it says then", item(60)[0], now)
 finally:
     uia.RemoveAllEventHandlers()
     proc.kill()

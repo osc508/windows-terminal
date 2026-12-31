@@ -282,6 +282,25 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     // What the nodes that another one refers to say, which may be hidden ones. Many nodes can refer to the
     // same long texts, so there's a limit to what each of them copies.
     static constexpr size_t MaxRelatedText = 4096;
+    static void appendWords(std::string& all, const std::string& text)
+    {
+        if (text.empty())
+        {
+            return;
+        }
+        if (!all.empty() && all.back() != ' ' && text.front() != ' ')
+        {
+            all += ' ';
+        }
+        // Cut between characters.
+        auto end = std::min(text.size(), MaxRelatedText - std::min(all.size(), MaxRelatedText));
+        while (end > 0 && end < text.size() && (static_cast<uint8_t>(text[end]) & 0xc0) == 0x80)
+        {
+            --end;
+        }
+        all.append(text, 0, end);
+    }
+
     static std::string textOf(const Tree& tree, const std::vector<uint32_t>& ids)
     {
         std::string all;
@@ -289,19 +308,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         {
             if (const auto node = tree.get(id))
             {
-                if (const auto& text = node->label ? node->label : node->value; text && !text->empty())
+                if (const auto& text = node->label ? node->label : node->value)
                 {
-                    if (!all.empty())
-                    {
-                        all += ' ';
-                    }
-                    // Cut between characters.
-                    auto end = std::min(text->size(), MaxRelatedText - std::min(all.size(), MaxRelatedText));
-                    while (end > 0 && end < text->size() && (static_cast<uint8_t>((*text)[end]) & 0xc0) == 0x80)
-                    {
-                        --end;
-                    }
-                    all.append(*text, 0, end);
+                    appendWords(all, *text);
                 }
             }
             if (all.size() >= MaxRelatedText)
@@ -318,9 +327,51 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         return node.description ? *node.description : textOf(tree, node.described_by);
     }
 
+    // Whether it's a list item that doesn't say what it's called, so that what's in it has to.
+    static bool isNamedByContents(const Tree& tree, const Node& node)
+    {
+        const auto isEmpty = [](const std::optional<std::string>& text) { return !text || text->empty(); };
+        return node.role == "listitem" && isEmpty(node.label) && isEmpty(node.value) && textOf(tree, node.labelled_by).empty();
+    }
+
+    // The names of what's shown in a node, and for what has no name, of what's in that.
+    static void appendContents(const Tree& tree, const Node& node, std::string& all)
+    {
+        for (const auto id : node.children)
+        {
+            const auto child = tree.get(id);
+            if (all.size() >= MaxRelatedText)
+            {
+                return;
+            }
+            if (!child || child->hidden)
+            {
+                continue;
+            }
+            // An item in a list in this one goes the other way too, so that its words aren't put together twice.
+            const auto name = isNamedByContents(tree, *child) ? std::nullopt : SemanticNodeAutomationPeer::NameOf(tree, *child);
+            if (name && !name->empty())
+            {
+                appendWords(all, *name);
+            }
+            else
+            {
+                appendContents(tree, *child, all);
+            }
+        }
+    }
+
     // The name, from the label, the nodes that label this one, or for things that are only text, the text.
+    // UI Automation expects a list item to have a name. Without one of its own it's everything in the item, a
+    // list in it included, as in Chromium and Firefox.
     std::optional<std::string> SemanticNodeAutomationPeer::NameOf(const Tree& tree, const Node& node)
     {
+        if (isNamedByContents(tree, node))
+        {
+            std::string all;
+            appendContents(tree, node, all);
+            return all;
+        }
         if (node.label)
         {
             return node.label;
@@ -695,9 +746,36 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
     bool SemanticNodeAutomationPeer::IsControlElementCore() const
     {
+        if (_isInItemName())
+        {
+            return false;
+        }
         // A generic node only holds others together, unless it has something to say. So does a row.
         const auto node = Current();
         return (_type != AutomationControlType::Group && _role != "row") || !GetNameCore().empty() || (node && is_group_with_value(*node));
+    }
+
+    // Whether it's text that is already in the name of the list item it's in. Browsers leave that out too, or
+    // a screen reader would read it twice: as the item, and as the next thing after it.
+    bool SemanticNodeAutomationPeer::_isInItemName() const
+    {
+        const auto terminal = _terminal.get();
+        const auto node = Current();
+        if (!terminal || !node || !node->children.empty() || !isAnyOf(_role, { "text"sv, "paragraph"sv }))
+        {
+            return false;
+        }
+        // What only holds others together doesn't count. Anything else around the text, such as a button
+        // without a name, still needs it.
+        auto around = terminal->SemanticParent(_id);
+        while (around && !around->IsControlElementCore())
+        {
+            around = terminal->SemanticParent(around->_id);
+        }
+        const auto item = around ? around->Current() : nullptr;
+        const auto& tree = *terminal->SemanticTree().tree;
+        // A name that got too long may have been cut before this text, at most three bytes short of the limit.
+        return item && isNamedByContents(tree, *item) && NameOf(tree, *item).value_or("").size() + 3 < MaxRelatedText;
     }
 
     bool SemanticNodeAutomationPeer::IsDataValidForFormCore() const

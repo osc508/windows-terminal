@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A tiny OSC 508 program with one text field of each kind, and buttons, switches, radio buttons and paragraphs. Run it with console.py on Windows. i finds an error in the first field, and q ends it."""
+"""A tiny OSC 508 program with one text field of each kind, and buttons, switches, radio buttons, paragraphs and lists. Run it with console.py on Windows. i finds an error in the first field, t changes the text in a list item, and q ends it."""
 import base64
 import json
 import os
@@ -30,6 +30,7 @@ fields = [
     {"id": 16, "role": "list", "label": "Notes", "children": [30]},
     {"id": 17, "role": "table", "label": "Pages", "children": [40]},
     {"id": 18, "role": "paragraph", "live": "polite", "children": [50]},
+    {"id": 19, "role": "list", "label": "Changes", "children": [60, 65, 67, 71]},
 ]
 radios = [
     {"id": 11, "role": "radio", "label": "Light", "checked": False, "actions": ["click"]},
@@ -50,6 +51,19 @@ inside = [
     {"id": 43, "role": "text", "label": "Read "},
     {"id": 44, "role": "link", "label": "the help", "actions": ["click"]},
     {"id": 50, "role": "text", "label": "Synced"},
+    {"id": 60, "role": "listitem", "pos": 1, "size": 4, "children": [61, 62]},
+    {"id": 61, "role": "text", "label": "Sync is faster"},
+    {"id": 62, "role": "list", "children": [63]},
+    {"id": 63, "role": "listitem", "pos": 1, "size": 1, "children": [64]},
+    {"id": 64, "role": "text", "label": "Only changed notes are sent"},
+    {"id": 65, "role": "listitem", "pos": 2, "size": 4, "children": [66]},
+    {"id": 66, "role": "text", "label": "Dark mode"},
+    {"id": 67, "role": "listitem", "pos": 3, "size": 4, "children": [68]},
+    {"id": 68, "role": "paragraph", "children": [69, 70]},
+    {"id": 69, "role": "text", "label": "See "},
+    {"id": 70, "role": "link", "label": "the guide", "actions": ["click"]},
+    {"id": 71, "role": "listitem", "label": "Search", "pos": 4, "size": 4, "children": [72]},
+    {"id": 72, "role": "text", "label": "It looks inside attachments"},
 ]
 tree = {"full": True, "seq": 1, "root": 1, "focus": 2, "name": "Text fields",
         "nodes": [{"id": 1, "role": "group", "children": [f["id"] for f in fields]}, *fields, *radios, *inside]}
@@ -80,6 +94,10 @@ try:
             break
         if b"i" in keys:
             fields[0].update(invalid=True, description="Enter a summary")
+            tree["seq"] += 1
+            send()
+        if b"t" in keys:
+            next(n for n in tree["nodes"] if n["id"] == 61)["label"] = "Sync is instant"
             tree["seq"] += 1
             send()
 finally:
