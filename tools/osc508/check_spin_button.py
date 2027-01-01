@@ -106,6 +106,8 @@ try:
     check("one that takes none is read-only both ways", values(4), ("0.2", True, 0.2, True))
     check("the program's words for it win", values(5), ("Monday", True, 1, True))
     check("a slider only has the number", (text(6), number(6).CurrentValue), (None, 50))
+    check("a vertical slider and tab list say so, and others go the usual way", [find(U.UIA_AutomationIdPropertyId, f"osc508-{id}", window).CurrentOrientation for id in (7, 8, 6, 9, 2)],
+          [U.OrientationType_Vertical] * 2 + [U.OrientationType_Horizontal] * 2 + [U.OrientationType_None])
 
     handler = Events()
     ids = (ctypes.c_int * 2)(*KINDS)

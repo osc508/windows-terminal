@@ -941,6 +941,26 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         return node ? clamped(node->level) : -1;
     }
 
+    // Which way it goes. What the program doesn't say is the usual way for the role, because UI Automation has tab
+    // controls and scroll bars always say theirs, and browsers do so for the others.
+    AutomationOrientation SemanticNodeAutomationPeer::GetOrientationCore() const
+    {
+        const auto node = Current();
+        if (!node)
+        {
+            return AutomationOrientation::None;
+        }
+        if (node->orientation)
+        {
+            return *node->orientation == Orientation::eVERTICAL ? AutomationOrientation::Vertical : AutomationOrientation::Horizontal;
+        }
+        if (isAnyOf(node->role, { "slider"sv, "tablist"sv, "toolbar"sv, "menubar"sv, "separator"sv }))
+        {
+            return AutomationOrientation::Horizontal;
+        }
+        return isAnyOf(node->role, { "scrollbar"sv, "listbox"sv, "menu"sv, "tree"sv }) ? AutomationOrientation::Vertical : AutomationOrientation::None;
+    }
+
     bool SemanticNodeAutomationPeer::HasKeyboardFocusCore() const
     {
         const auto terminal = _terminal.get();

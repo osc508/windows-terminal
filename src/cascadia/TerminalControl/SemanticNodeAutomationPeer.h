@@ -70,6 +70,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         int32_t GetPositionInSetCore() const;
         int32_t GetSizeOfSetCore() const;
         int32_t GetLevelCore() const;
+        Windows::UI::Xaml::Automation::Peers::AutomationOrientation GetOrientationCore() const;
         bool HasKeyboardFocusCore() const;
         bool IsContentElementCore() const;
         bool IsControlElementCore() const;

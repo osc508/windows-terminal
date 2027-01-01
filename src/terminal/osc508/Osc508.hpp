@@ -45,6 +45,12 @@ namespace Microsoft::Console::Osc508
         eDIALOG
     };
 
+    enum class Orientation
+    {
+        eHORIZONTAL,
+        eVERTICAL
+    };
+
     struct Selection
     {
         uint32_t anchor;
@@ -69,6 +75,7 @@ namespace Microsoft::Console::Osc508
         std::optional<bool> selected, expanded, pressed;
         std::optional<Checked> checked;
         std::optional<HasPopup> has_popup;
+        std::optional<Orientation> orientation;
         bool busy{ false }, disabled{ false }, required{ false },
             invalid{ false }, is_protected{ false }, multiline{ false },
             multiselectable{ false }, readonly{ false };

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Spin buttons and a slider, for check_spin_button.py. Run it with console.py.
 
-U and D change everything's number by a step. Hours can only be asked for a step, and Minutes for any number."""
+U and D change the number of the first five by a step. Hours can only be asked for a step, and Minutes for any number."""
 import base64
 import json
 import os
@@ -20,7 +20,11 @@ minutes = {"id": 3, "role": "spinbutton", "label": "Minutes", "num": 30, "min": 
 speed = {"id": 4, "role": "spinbutton", "label": "Speed", "num": 0.2, "step": 0.1}
 day = {"id": 5, "role": "spinbutton", "label": "Day", "num": 1, "value": "Monday"}
 volume = {"id": 6, "role": "slider", "label": "Volume", "num": 50, "min": 0, "max": 100, "step": 5, "actions": ["increment", "decrement"]}
-nodes = [hours, minutes, speed, day, volume]
+# Two that go another way than is usual for their role, and one that says nothing about it.
+treble = {"id": 7, "role": "slider", "label": "Treble", "num": 5, "min": 0, "max": 10, "orientation": "vertical"}
+views = {"id": 8, "role": "tablist", "label": "Views", "orientation": "vertical"}
+files = {"id": 9, "role": "tablist", "label": "Files"}
+nodes = [hours, minutes, speed, day, volume, treble, views, files]
 days = ["Sunday", "Monday", "Tuesday", "Wednesday"]
 
 
@@ -59,7 +63,7 @@ try:
         if b"q" in keys:
             break
         if b"u" in keys or b"d" in keys:
-            for node in nodes:
+            for node in (hours, minutes, speed, day, volume):  # the others stay as they are
                 node["num"] += node.get("step", 1) * (1 if b"u" in keys else -1)
             send()
 finally:

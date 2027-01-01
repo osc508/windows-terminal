@@ -45,6 +45,8 @@ to_json(Node const& n)
     put("bounds", n.bounds);
     if (n.has_popup)
         j["has_popup"] = std::array{ "menu", "listbox", "tree", "grid", "dialog" }[size_t(*n.has_popup)];
+    if (n.orientation)
+        j["orientation"] = *n.orientation == Orientation::eVERTICAL ? "vertical" : "horizontal";
     if (n.checked)
         j["checked"] = *n.checked == Checked::eMIXED ? json("mixed") : json(*n.checked == Checked::eTRUE);
     if (n.live)
@@ -403,6 +405,14 @@ check_states()
         expect(R"("role":"button","has_popup":")" + std::string{ popup } + '"', { { "has_popup", popup } });
     for (auto const wrong : { "true", "false", "null", R"("true")", R"("tooltip")", R"(["menu"])" })
         expect(R"("role":"button","has_popup":)" + std::string{ wrong }, { { "has_popup", nullptr } });
+    for (auto const role : { "slider", "tablist", "toolbar", "menubar", "separator", "scrollbar", "listbox", "menu", "tree", "radiogroup" })
+        for (auto const orientation : { "horizontal", "vertical" })
+            expect(R"("orientation":")" + std::string{ orientation } + R"(","role":")" + role + '"', { { "orientation", orientation } });
+    expect(R"("role":"slider")", { { "orientation", nullptr } });
+    for (auto const wrong : { "true", "null", R"("undefined")", R"("Vertical")", R"(["vertical"])" })
+        expect(R"("role":"slider","orientation":)" + std::string{ wrong }, { { "orientation", nullptr } });
+    for (auto const role : { "button", "group", "list", "tab", "progressbar" })
+        expect(R"("orientation":"vertical","role":")" + std::string{ role } + '"', { { "orientation", nullptr } });
     for (auto const role : { "radio", "menuitemradio", "switch" })
         expect(R"("checked":"mixed","role":")" + std::string{ role } + '"', { { "checked", false } });
     for (auto const role : { "checkbox", "menuitemcheckbox", "option", "treeitem" })
