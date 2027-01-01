@@ -1883,12 +1883,18 @@ void AdaptDispatch::_ModeParamsHelper(const DispatchTypes::ModeParams param, con
         break;
     case DispatchTypes::ModeParams::SO_SynchronizedOutput:
         _renderSettings.SetRenderMode(RenderSettings::Mode::SynchronizedOutput, enable);
+        _api.SynchronizedOutputChanged();
         if (_renderer)
         {
             _renderer->SynchronizedOutputChanged();
         }
         break;
     case DispatchTypes::ModeParams::GCM_GraphemeClusterMode:
+        break;
+    case DispatchTypes::ModeParams::STM_SemanticTreeMode:
+    case DispatchTypes::ModeParams::STM_NumericActionsMode:
+    case DispatchTypes::ModeParams::STM_TextActionsMode:
+        _api.SetSemanticTreeMode(param - DispatchTypes::DECPrivateMode(0), enable);
         break;
     case DispatchTypes::ModeParams::W32IM_Win32InputMode:
         _terminalInput.SetInputMode(TerminalInput::Mode::Win32, enable);
@@ -2038,6 +2044,11 @@ void AdaptDispatch::RequestMode(const DispatchTypes::ModeParams param)
         break;
     case DispatchTypes::ModeParams::GCM_GraphemeClusterMode:
         state = mapPerm(CodepointWidthDetector::Singleton().GetMode() == TextMeasurementMode::Graphemes);
+        break;
+    case DispatchTypes::ModeParams::STM_SemanticTreeMode:
+    case DispatchTypes::ModeParams::STM_NumericActionsMode:
+    case DispatchTypes::ModeParams::STM_TextActionsMode:
+        state = _api.GetSemanticTreeMode(param - DispatchTypes::DECPrivateMode(0));
         break;
     case DispatchTypes::ModeParams::W32IM_Win32InputMode:
         state = mapTemp(_terminalInput.GetInputMode(TerminalInput::Mode::Win32));
@@ -2987,6 +2998,8 @@ void AdaptDispatch::AnnounceCodeStructure(const VTInt ansiLevel)
 // <none>
 void AdaptDispatch::SoftReset()
 {
+    _api.EndSemanticTree();
+
     _pages.ActivePage().Cursor().SetIsVisible(true); // Cursor enabled.
 
     // Replace mode; Absolute cursor addressing; Disallow left/right margins.
@@ -3079,6 +3092,7 @@ void AdaptDispatch::HardReset(bool erase)
 
     // Set the color table and render modes back to their initial startup values.
     _renderSettings.RestoreDefaultSettings();
+    _api.SynchronizedOutputChanged();
     // Let the renderer know that the background and frame colors may have changed.
     if (_renderer)
     {
@@ -3722,6 +3736,8 @@ void AdaptDispatch::DoFinalTermAction(const std::wstring_view string)
         {
         case L'A': // FTCS_PROMPT
         {
+            // The program that sent a tree has gone.
+            _api.EndSemanticTree();
             _pages.ActivePage().Buffer().StartPrompt();
             _api.NotifyShellIntegrationMark();
             break;
@@ -3740,6 +3756,7 @@ void AdaptDispatch::DoFinalTermAction(const std::wstring_view string)
         }
         case L'D': // FTCS_COMMAND_FINISHED
         {
+            _api.EndSemanticTree();
             std::optional<unsigned int> error = std::nullopt;
             if (parts.size() >= 2)
             {
@@ -3917,6 +3934,16 @@ void AdaptDispatch::DoUrxvtAction(const std::wstring_view string)
     {
         _api.UnknownSequence();
     }
+}
+
+// Method Description:
+// - OSC 508 - Takes a message from a program that describes its interface to
+//   assistive technology. See https://osc508.github.io/spec/
+// Arguments:
+// - string - What follows "508;"
+void AdaptDispatch::DoSemanticTree(const std::wstring_view string)
+{
+    _api.SemanticTreeSequence(string);
 }
 
 // Method Description:

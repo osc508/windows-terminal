@@ -226,6 +226,7 @@ namespace Microsoft::Console::VirtualTerminal
             ResetCursorColor = 112,
             ResetHighlightColor = 117,
             FinalTermAction = 133,
+            SemanticTree = 508,
             VsCodeAction = 633,
             UrxvtAction = 777,
             ITerm2Action = 1337,

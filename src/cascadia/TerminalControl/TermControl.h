@@ -258,6 +258,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         // (C++ class members are destroyed in reverse order.)
         // Further, the TermControlAutomationPeer must be destructed after _uiaEngine!
         winrt::com_ptr<Control::implementation::TermControlAutomationPeer> _automationPeer{ nullptr };
+        std::atomic<Control::implementation::TermControlAutomationPeer*> _semanticPeer{ nullptr }; // the same, for other threads
         winrt::com_ptr<Control::implementation::ControlInteractivity> _interactivity{ nullptr };
         winrt::com_ptr<Control::implementation::ControlCore> _core{ nullptr };
         Control::IKeyBindings _keyBindings{ nullptr };
@@ -288,6 +289,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             til::small_vector<CachedKey, 4> cachedKeyEvents;
         };
         AltNumpadState _altNumpadState;
+
+        std::atomic<bool> _semanticTreePending{ false };
+        void _coreSemanticTreeChanged(const IInspectable& sender, const IInspectable& args);
 
         bool _closing{ false };
         bool _focused{ false };
@@ -459,6 +463,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             til::event_revoker ShowNotification;
             til::event_revoker RefreshQuickFixUI;
             til::event_revoker WindowSizeChanged;
+            til::event_revoker SemanticTreeChanged;
             Windows::UI::Xaml::FrameworkElement::Loaded_revoker Loaded;
             Windows::UI::Xaml::FrameworkElement::Unloaded_revoker Unloaded;
 

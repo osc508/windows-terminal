@@ -11,6 +11,7 @@
         "jsoncpp",
         "cli11",
         "cmark",
+        "nlohmann-json",
         "wil"
       ]
     }

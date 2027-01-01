@@ -165,6 +165,66 @@
     <value>terminal</value>
     <comment>The type of control that the terminal adheres to. Used to identify how a user can interact with this kind of control.</comment>
   </data>
+  <data name="MultilineTextField_ControlType" xml:space="preserve">
+    <value>multi-line edit</value>
+    <comment>The type of a text field that takes several lines, in the tree a program sends to screen readers. Lowercase, and like the word that Windows uses for a text field ("edit"). Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="Switch_ControlType" xml:space="preserve">
+    <value>toggle switch</value>
+    <comment>The type of a control that turns something on or off, in the tree a program sends to screen readers. Lowercase, and the words that Windows uses for its own switches. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="Busy_ItemStatus" xml:space="preserve">
+    <value>busy</value>
+    <comment>Says that an element is still loading or changing, in the tree a program sends to screen readers. Lowercase. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="MenuButton_ControlType" xml:space="preserve">
+    <value>menu button</value>
+    <comment>The type of a button that opens a menu, in the tree a program sends to screen readers. Lowercase. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="ListButton_ControlType" xml:space="preserve">
+    <value>button, opens list</value>
+    <comment>The type of a button that opens a list, in the tree a program sends to screen readers. Lowercase. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="TreeButton_ControlType" xml:space="preserve">
+    <value>button, opens tree</value>
+    <comment>The type of a button that opens a tree, in the tree a program sends to screen readers. Lowercase. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="GridButton_ControlType" xml:space="preserve">
+    <value>button, opens grid</value>
+    <comment>The type of a button that opens a grid, in the tree a program sends to screen readers. Lowercase. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="DialogButton_ControlType" xml:space="preserve">
+    <value>button, opens dialog</value>
+    <comment>The type of a button that opens a dialog, in the tree a program sends to screen readers. Lowercase. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="Region_ControlType" xml:space="preserve">
+    <value>region</value>
+    <comment>The type of an element that is a named part of the screen, in the tree a program sends to screen readers. Lowercase, and the word that browsers use. Also says what kind of landmark it is, in every language. As a type it's only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="Alert_ControlType" xml:space="preserve">
+    <value>alert</value>
+    <comment>The type of an element that is an important message, in the tree a program sends to screen readers. Lowercase, and the word that browsers use. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="Log_ControlType" xml:space="preserve">
+    <value>log</value>
+    <comment>The type of an element that is a list of what has happened, with the newest last, in the tree a program sends to screen readers. Lowercase, and the word that browsers use. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="Timer_ControlType" xml:space="preserve">
+    <value>timer</value>
+    <comment>The type of an element that is a time that counts up or down, in the tree a program sends to screen readers. Lowercase, and the word that browsers use. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="Note_ControlType" xml:space="preserve">
+    <value>note</value>
+    <comment>The type of an element that is a remark beside the main text, in the tree a program sends to screen readers. Lowercase, and the word that browsers use. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="Figure_ControlType" xml:space="preserve">
+    <value>figure</value>
+    <comment>The type of an element that is a picture or diagram, with what belongs to it, in the tree a program sends to screen readers. Lowercase, and the word that browsers use. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
+  <data name="Code_ControlType" xml:space="preserve">
+    <value>code</value>
+    <comment>The type of an element that is a piece of computer code, in the tree a program sends to screen readers. Lowercase, and the word that browsers use. Only used in English until isEnglish() in SemanticNodeAutomationPeer.cpp goes.</comment>
+  </data>
   <data name="SearchBox_Close.[using:Windows.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Close Search Box</value>
     <comment>The explanation of the search box close button used by Narrator and other screen readers.</comment>
@@ -333,5 +393,13 @@
   <data name="TermControl_TooManySearchResults" xml:space="preserve">
     <value>over 999</value>
     <comment>Will be read out by a screen reader when a search returns over 999 search results.</comment>
+  </data>
+  <data name="CaretOnSpace" xml:space="preserve">
+    <value>space</value>
+    <comment>Read out by a screen reader when a key moves the caret in a text field to a space character.</comment>
+  </data>
+  <data name="CaretOnBlank" xml:space="preserve">
+    <value>blank</value>
+    <comment>Read out by a screen reader when a key moves the caret in a text field to a line with nothing in it.</comment>
   </data>
 </root>

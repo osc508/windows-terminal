@@ -1,0 +1,67 @@
+# Runs a build from the OSC 508 workflow and checks what UI Automation sees. Building takes most of an
+# hour and this takes a minute, so it can also run by itself.
+name: OSC 508 check
+on:
+  workflow_dispatch:
+    inputs:
+      run: { description: The id of the OSC 508 run to take the build from, required: true, type: string }
+  workflow_call:
+    inputs:
+      run: { required: true, type: string }
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  check:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: osc508/poc, path: _poc }
+      - name: Get the build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+        run: |
+          $id = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN/artifacts" --jq '.artifacts[] | select(.name | endswith(".zip")) | .id'
+          Invoke-WebRequest "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$id/zip" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } -OutFile wt.zip
+          Expand-Archive wt.zip _run
+          pip install comtypes pillow
+      - name: Check it through UI Automation
+        timeout-minutes: 5
+        run: python tools/osc508/check.py (Get-ChildItem _run -Recurse -Filter WindowsTerminal.exe).FullName _poc/demo/list.py _check
+      - name: Check the headers of tables
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: python tools/osc508/check_table.py (Get-ChildItem _run -Recurse -Filter WindowsTerminal.exe).FullName
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: check
+          path: _check
+      - name: Check text fields, switches, radio buttons, paragraphs and lists
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: python tools/osc508/check_text_field.py (Get-ChildItem _run -Recurse -Filter WindowsTerminal.exe).FullName
+      - name: Check when a status is announced
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: python tools/osc508/check_menu.py (Get-ChildItem _run -Recurse -Filter WindowsTerminal.exe).FullName
+      - name: Check spin buttons
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: python tools/osc508/check_spin_button.py (Get-ChildItem _run -Recurse -Filter WindowsTerminal.exe).FullName
+      - name: Check regions, alerts, logs, timers, notes, figures and code
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: python tools/osc508/check_roles.py (Get-ChildItem _run -Recurse -Filter WindowsTerminal.exe).FullName
+      - name: Check names, languages, frames and what's busy
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: python tools/osc508/check_gaps.py (Get-ChildItem _run -Recurse -Filter WindowsTerminal.exe).FullName

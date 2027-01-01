@@ -546,6 +546,10 @@ namespace Microsoft::Console::VirtualTerminal::DispatchTypes
         XTERM_BracketedPasteMode = DECPrivateMode(2004),
         SO_SynchronizedOutput = DECPrivateMode(2026),
         GCM_GraphemeClusterMode = DECPrivateMode(2027),
+        // OSC 508, https://osc508.github.io/spec/
+        STM_SemanticTreeMode = DECPrivateMode(2508),
+        STM_NumericActionsMode = DECPrivateMode(2509),
+        STM_TextActionsMode = DECPrivateMode(2510),
         W32IM_Win32InputMode = DECPrivateMode(9001),
     };
 
