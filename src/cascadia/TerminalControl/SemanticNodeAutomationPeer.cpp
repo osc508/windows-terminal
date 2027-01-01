@@ -831,13 +831,14 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         return Culture();
     }
 
-    // Such as the list of a search field. Nothing is raised when these change, because Narrator and NVDA take that
-    // for new suggestions, which the program already says something about.
+    // Such as the list of a search field. Only for fields: Narrator says "suggestions available" for anything that has
+    // these, so also for a splitter with the pane that it resizes. Nothing is raised when these change, because
+    // Narrator and NVDA take that for new suggestions, which the program already says something about.
     Collections::IVectorView<AutomationPeer> SemanticNodeAutomationPeer::GetControlledPeersCore() const
     {
         const auto terminal = _terminal.get();
         const auto node = Current();
-        if (!terminal || !node || node->controls.empty())
+        if (!terminal || !node || node->controls.empty() || !(node->is_text_field() || node->role == "combobox"))
         {
             return nullptr;
         }
